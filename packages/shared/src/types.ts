@@ -1,0 +1,322 @@
+export type ColorGroup =
+  | 'brown'
+  | 'light_blue'
+  | 'magenta'
+  | 'orange'
+  | 'red'
+  | 'yellow'
+  | 'green'
+  | 'dark_blue';
+
+export type TileType =
+  | 'start'
+  | 'property'
+  | 'transport'
+  | 'utility'
+  | 'dana_umum'
+  | 'kesempatan'
+  | 'tax'
+  | 'jail'
+  | 'free_parking'
+  | 'go_to_jail';
+
+export interface TileDef {
+  index: number;
+  name: string;
+  region?: string;
+  type: TileType;
+  group?: ColorGroup;
+  price?: number;
+  houseCost?: number;
+  /** [base, 1 house, 2 houses, 3 houses, 4 houses, hotel] */
+  rents?: readonly [number, number, number, number, number, number];
+  taxAmount?: number;
+}
+
+export type TokenId =
+  | 'bajaj'
+  | 'komodo'
+  | 'pinisi'
+  | 'garuda'
+  | 'monas'
+  | 'wayang'
+  | 'angklung'
+  | 'becak';
+
+export interface TokenDef {
+  id: TokenId;
+  name: string;
+  color: string;
+  accent: string;
+  description: string;
+  modelUrl?: string;
+}
+
+export type CardDeck = 'dana_umum' | 'kesempatan';
+
+export type CardEffect =
+  | { type: 'GAIN_CASH'; amount: number }
+  | { type: 'PAY_CASH'; amount: number }
+  | { type: 'MOVE_TO'; tileIndex: number; collectStart: boolean }
+  | { type: 'MOVE_RELATIVE'; steps: number }
+  | { type: 'MOVE_NEAREST_TRANSPORT'; rentMultiplier: number }
+  | { type: 'MOVE_NEAREST_UTILITY'; diceMultiplier: number }
+  | { type: 'GO_TO_JAIL' }
+  | { type: 'FREE_JAIL' }
+  | { type: 'COLLECT_FROM_ALL'; amount: number }
+  | { type: 'PAY_ALL_PLAYERS'; amount: number }
+  | { type: 'REPAIRS'; perHouse: number; perHotel: number };
+
+export interface CardDef {
+  id: string;
+  deck: CardDeck;
+  title: string;
+  description: string;
+  effect: CardEffect;
+}
+
+export type GameMode = 'classic' | 'quick';
+export type AIDifficulty = 'santai' | 'pintar' | 'taipan';
+
+export interface HouseRules {
+  freeParkingPot: boolean;
+  doubleStartBonus: boolean;
+  noAuction: boolean;
+  noRentInJail: boolean;
+}
+
+export type TurnPhase =
+  | 'WAITING_ROLL'
+  | 'AWAITING_BUY_DECISION'
+  | 'AUCTION'
+  | 'TRADE_PENDING'
+  | 'DEBT_RESOLUTION'
+  | 'TURN_END'
+  | 'GAME_OVER';
+
+export interface PropertyState {
+  tileIndex: number;
+  ownerId: string | null;
+  /** 0-4 houses (0-3 in Quick Mode), 5 = hotel */
+  houses: number;
+  mortgaged: boolean;
+}
+
+export interface PlayerState {
+  id: string;
+  name: string;
+  token: TokenId;
+  color: string;
+  isAI: boolean;
+  aiDifficulty?: AIDifficulty;
+  connected: boolean;
+  cash: number;
+  position: number;
+  inJail: boolean;
+  jailTurns: number;
+  freeJailCards: number;
+  bankrupt: boolean;
+  consecutiveDoubles: number;
+}
+
+export interface AuctionState {
+  tileIndex: number;
+  currentBid: number;
+  highestBidderId: string | null;
+  passedPlayerIds: string[];
+  startedAt: number;
+  expiresAt: number;
+}
+
+export interface TradeOffer {
+  id: string;
+  fromPlayerId: string;
+  toPlayerId: string;
+  offerCash: number;
+  offerProperties: number[];
+  offerJailCards: number;
+  requestCash: number;
+  requestProperties: number[];
+  requestJailCards: number;
+  counterCount: number;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface DebtState {
+  debtorId: string;
+  creditorId: string | null; // null = Bank (or multi-creditor when creditors is set)
+  creditors?: Array<{ playerId: string; amount: number }>;
+  addToFreeParking?: boolean;
+  pendingMoveTotal?: number;
+  pendingDebts?: DebtState[];
+  amount: number;
+  reason: string;
+  returnPhase: TurnPhase;
+}
+
+export interface GameConfig {
+  mode: GameMode;
+  houseRules: HouseRules;
+  seed?: number;
+}
+
+export interface CreatePlayerInput {
+  id: string;
+  name: string;
+  token: TokenId;
+  color?: string;
+  isAI: boolean;
+  aiDifficulty?: AIDifficulty;
+}
+
+export interface CreateGameConfig {
+  id?: string;
+  mode: GameMode;
+  houseRules: HouseRules;
+  players: CreatePlayerInput[];
+  seed?: number;
+  now?: number;
+}
+
+export interface GameState {
+  id: string;
+  mode: GameMode;
+  houseRules: HouseRules;
+  rngSeed: number;
+  turnNumber: number;
+  currentPlayerIndex: number;
+  phase: TurnPhase;
+  players: PlayerState[];
+  properties: Record<number, PropertyState>;
+  bankHouses: number;
+  bankHotels: number;
+  freeParkingPot: number;
+  lastDice: [number, number] | null;
+  hasRolledThisTurn: boolean;
+  extraRollPending: boolean;
+  pendingTileIndex: number | null;
+  auction: AuctionState | null;
+  activeTrade: TradeOffer | null;
+  tradeProposalsThisTurn: number;
+  debt: DebtState | null;
+  danaUmumDeck: string[];
+  kesempatanDeck: string[];
+  lastCard: CardDef | null;
+  winnerId: string | null;
+  rankings: Array<{ playerId: string; netWorth: number; bankrupt: boolean }>;
+  logs: string[];
+}
+
+export type GameAction =
+  | { type: 'ROLL_DICE'; playerId: string; forcedDice?: [number, number]; now?: number }
+  | { type: 'BUY_PROPERTY'; playerId: string }
+  | { type: 'DECLINE_PROPERTY'; playerId: string; now?: number }
+  | { type: 'PLACE_BID'; playerId: string; amount: number; now?: number }
+  | { type: 'PASS_AUCTION'; playerId: string }
+  | { type: 'RESOLVE_AUCTION' }
+  | { type: 'BUILD_HOUSE'; playerId: string; tileIndex: number }
+  | { type: 'SELL_HOUSE'; playerId: string; tileIndex: number }
+  | { type: 'MORTGAGE_PROPERTY'; playerId: string; tileIndex: number }
+  | { type: 'UNMORTGAGE_PROPERTY'; playerId: string; tileIndex: number }
+  | { type: 'PAY_JAIL_FINE'; playerId: string }
+  | { type: 'USE_JAIL_CARD'; playerId: string }
+  | {
+      type: 'PROPOSE_TRADE';
+      playerId: string;
+      toPlayerId: string;
+      offerCash: number;
+      offerProperties: number[];
+      offerJailCards: number;
+      requestCash: number;
+      requestProperties: number[];
+      requestJailCards: number;
+      now?: number;
+    }
+  | { type: 'ACCEPT_TRADE'; playerId: string }
+  | { type: 'REJECT_TRADE'; playerId: string }
+  | {
+      type: 'COUNTER_TRADE';
+      playerId: string;
+      offerCash: number;
+      offerProperties: number[];
+      offerJailCards: number;
+      requestCash: number;
+      requestProperties: number[];
+      requestJailCards: number;
+      now?: number;
+    }
+  | { type: 'PAY_DEBT'; playerId: string }
+  | { type: 'AUTO_LIQUIDATE_DEBT'; playerId: string }
+  | { type: 'DECLARE_BANKRUPTCY'; playerId: string }
+  | { type: 'END_TURN'; playerId: string };
+
+export type GameEvent =
+  | { type: 'DICE_ROLLED'; playerId: string; dice: [number, number]; isDouble: boolean }
+  | { type: 'PLAYER_MOVED'; playerId: string; from: number; to: number; passedStart: boolean; backward?: boolean }
+  | { type: 'CASH_CHANGED'; playerId: string; delta: number; reason: string }
+  | { type: 'PROPERTY_BOUGHT'; playerId: string; tileIndex: number; price: number }
+  | { type: 'AUCTION_STARTED'; tileIndex: number }
+  | { type: 'AUCTION_BID'; playerId: string; amount: number }
+  | { type: 'AUCTION_ENDED'; tileIndex: number; winnerId: string | null; amount: number }
+  | { type: 'RENT_PAID'; fromPlayerId: string; toPlayerId: string; tileIndex: number; amount: number }
+  | { type: 'CARD_DRAWN'; playerId: string; card: CardDef }
+  | { type: 'SENT_TO_JAIL'; playerId: string; reason: string }
+  | { type: 'LEFT_JAIL'; playerId: string; method: 'fine' | 'card' | 'doubles' }
+  | { type: 'HOUSE_BUILT'; playerId: string; tileIndex: number; houses: number }
+  | { type: 'HOUSE_SOLD'; playerId: string; tileIndex: number; houses: number }
+  | { type: 'PROPERTY_MORTGAGED'; playerId: string; tileIndex: number }
+  | { type: 'PROPERTY_UNMORTGAGED'; playerId: string; tileIndex: number }
+  | { type: 'TRADE_PROPOSED'; offer: TradeOffer }
+  | { type: 'TRADE_ACCEPTED'; offer: TradeOffer }
+  | { type: 'TRADE_REJECTED'; offerId: string }
+  | { type: 'DEBT_STARTED'; debt: DebtState }
+  | { type: 'PLAYER_BANKRUPT'; playerId: string; creditorId: string | null }
+  | { type: 'TURN_CHANGED'; nextPlayerId: string; turnNumber: number }
+  | { type: 'GAME_OVER'; winnerId: string };
+
+export interface ActionResult {
+  state: GameState;
+  events: GameEvent[];
+  error?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  isEmote?: boolean;
+  timestamp: number;
+}
+
+export interface RoomPlayer {
+  id: string;
+  name: string;
+  token: TokenId;
+  color: string;
+  isAI: boolean;
+  aiDifficulty?: AIDifficulty;
+  isHost: boolean;
+  connected: boolean;
+  ready: boolean;
+}
+
+export interface RoomState {
+  code: string;
+  isPublic: boolean;
+  status: 'lobby' | 'playing' | 'finished';
+  mode: GameMode;
+  houseRules: HouseRules;
+  maxPlayers: number;
+  players: RoomPlayer[];
+  turnDeadline: number | null;
+  gameState: GameState | null;
+}
+
+export const DEFAULT_HOUSE_RULES: HouseRules = {
+  freeParkingPot: false,
+  doubleStartBonus: false,
+  noAuction: false,
+  noRentInJail: false,
+};

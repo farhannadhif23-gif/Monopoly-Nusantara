@@ -1,0 +1,813 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import {
+  BOARD_TILES,
+  COLOR_GROUP_HEX,
+  formatRupiah,
+  ownsFullColorGroup,
+  type GameState,
+  type TileDef,
+} from '@monopoli/shared';
+import type { TimeOfDay } from '../store/gameStore';
+import { BOARD_SPAN, HALF_BOARD, JAIL_CELL_OFFSET, TILE_TRANSFORMS } from './boardLayout';
+
+function drawTileIcon(ctx: CanvasRenderingContext2D, tile: TileDef, w: number, h: number, isCorner: boolean) {
+  const cx = w / 2;
+  const cy = isCorner ? h * 0.5 : h * 0.4;
+
+  if (tile.index === 0) {
+    // MULAI: Bold forward arrow + gold burst
+    ctx.save();
+    ctx.fillStyle = '#16A34A';
+    ctx.beginPath();
+    ctx.arc(cx, cy - 8, 66, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(cx - 34, cy - 20);
+    ctx.lineTo(cx + 12, cy - 20);
+    ctx.lineTo(cx + 12, cy - 38);
+    ctx.lineTo(cx + 42, cy - 8);
+    ctx.lineTo(cx + 12, cy + 22);
+    ctx.lineTo(cx + 12, cy + 4);
+    ctx.lineTo(cx - 34, cy + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (tile.index === 20) {
+    // PARKIR BEBAS: Crisp P sign in blue-gold emblem
+    ctx.save();
+    ctx.fillStyle = '#0284C7';
+    ctx.beginPath();
+    ctx.roundRect(cx - 56, cy - 66, 112, 112, 24);
+    ctx.fill();
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 78px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('P', cx, cy - 8);
+    ctx.restore();
+    return;
+  }
+
+  if (tile.index === 30) {
+    // MASUK PENJARA: Siren + Bars + Arrow
+    ctx.save();
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.arc(cx, cy - 12, 62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+
+    // Prison bars inside circle
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 8;
+    for (const bx of [-24, -8, 8, 24]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + bx, cy - 42);
+      ctx.lineTo(cx + bx, cy + 18);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (tile.type === 'transport') {
+    ctx.save();
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    // Sleek locomotive / wing silhouette
+    ctx.fillStyle = '#F8FAFC';
+    ctx.beginPath();
+    ctx.roundRect(cx - 26, cy - 28, 52, 44, 10);
+    ctx.fill();
+    ctx.fillStyle = '#0284C7';
+    ctx.fillRect(cx - 18, cy - 20, 36, 18);
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.arc(cx - 14, cy + 8, 5, 0, Math.PI * 2);
+    ctx.arc(cx + 14, cy + 8, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (tile.type === 'utility') {
+    ctx.save();
+    const isPln = tile.index === 12;
+    ctx.fillStyle = isPln ? '#FEF3C7' : '#E0F2FE';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = isPln ? '#D97706' : '#0284C7';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    if (isPln) {
+      // Lightning bolt
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.moveTo(cx + 8, cy - 38);
+      ctx.lineTo(cx - 22, cy + 4);
+      ctx.lineTo(cx - 2, cy + 4);
+      ctx.lineTo(cx - 10, cy + 38);
+      ctx.lineTo(cx + 24, cy - 6);
+      ctx.lineTo(cx + 4, cy - 6);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Water drop
+      ctx.fillStyle = '#0284C7';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 36);
+      ctx.quadraticCurveTo(cx + 32, cy + 4, cx, cy + 34);
+      ctx.quadraticCurveTo(cx - 32, cy + 4, cx, cy - 36);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (tile.type === 'dana_umum') {
+    ctx.save();
+    ctx.fillStyle = '#0284C7';
+    ctx.beginPath();
+    ctx.roundRect(cx - 52, cy - 42, 104, 84, 18);
+    ctx.fill();
+    ctx.strokeStyle = '#BAE6FD';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    // Gift ribbon
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(cx - 8, cy - 42, 16, 84);
+    ctx.fillRect(cx - 52, cy - 8, 104, 16);
+    ctx.restore();
+    return;
+  }
+
+  if (tile.type === 'kesempatan') {
+    ctx.save();
+    ctx.fillStyle = '#EA580C';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FDE68A';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 72px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', cx, cy + 3);
+    ctx.restore();
+    return;
+  }
+
+  if (tile.type === 'tax') {
+    ctx.save();
+    ctx.fillStyle = '#FEF2F2';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 54, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.fillStyle = '#B91C1C';
+    ctx.font = '900 44px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Rp', cx, cy);
+    ctx.restore();
+  }
+}
+
+function createTileTexture(tile: TileDef): THREE.CanvasTexture {
+  const isCorner = tile.index % 10 === 0;
+  const w = isCorner ? 512 : 384;
+  const h = isCorner ? 512 : 576;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Special Split Layout for Tile 10 (Penjara / Cuma Lewat) matching 3D JailCage at [+0.27, -0.27]!
+  if (tile.index === 10) {
+    // Outer "CUMA LEWAT" corridor (left + bottom)
+    ctx.fillStyle = '#FEF3C7';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle corridor lane stripes
+    ctx.strokeStyle = 'rgba(180, 83, 9, 0.16)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+
+    // Outer border
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+
+    // Top-right Jail Cell quadrant aligned to JAIL_CELL_OFFSET (+0.27, -0.27) on 1.605 plane:
+    // u_center = 0.5 + 0.27/1.605 = 0.668, v_center = 0.5 - 0.27/1.605 = 0.332
+    const cellX = Math.round(w * 0.38);
+    const cellY = Math.round(h * 0.04);
+    const cellW = Math.round(w * 0.58);
+    const cellH = Math.round(h * 0.58);
+
+    ctx.fillStyle = '#EA580C';
+    ctx.fillRect(cellX, cellY, cellW, cellH);
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(cellX, cellY, cellW, cellH);
+
+    // Inner darker cell floor
+    ctx.fillStyle = '#C2410C';
+    ctx.fillRect(cellX + 24, cellY + 24, cellW - 48, cellH - 48);
+
+    // Prison bars graphic
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 11;
+    for (let i = 1; i <= 4; i++) {
+      const bx = cellX + (cellW * i) / 5;
+      ctx.beginPath();
+      ctx.moveTo(bx, cellY + 18);
+      ctx.lineTo(bx, cellY + cellH - 18);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('PENJARA', cellX + cellW / 2, cellY + cellH - 36);
+
+    // "CUMA LEWAT" bottom text
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('CUMA LEWAT', w * 0.54, h - 78);
+
+    // Vertical "MAMPIR" on left strip
+    ctx.save();
+    ctx.translate(92, h * 0.34);
+    ctx.rotate(-Math.PI / 2);
+    ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('MAMPIR', 0, 0);
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = 8;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // Warm parchment-ivory card background
+  ctx.fillStyle = isCorner ? '#FEF3C7' : '#FFFDF7';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle inner parchment frame
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(16, 16, w - 32, h - 32);
+
+  // Crisp outer card border
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, w - 10, h - 10);
+
+  if (tile.group) {
+    const barH = 116;
+    ctx.fillStyle = COLOR_GROUP_HEX[tile.group];
+    ctx.fillRect(10, 10, w - 20, barH);
+    // Subtle top highlight sheen on color band
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(10, 10, w - 20, 26);
+
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(10, 10 + barH);
+    ctx.lineTo(w - 10, 10 + barH);
+    ctx.stroke();
+
+    // Fine Nusantara gold rule beneath color band
+    ctx.strokeStyle = 'rgba(217, 119, 6, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(18, 10 + barH + 8);
+    ctx.lineTo(w - 18, 10 + barH + 8);
+    ctx.stroke();
+
+    // Subtle Nusantara Kawung / Diamond Watermark Emblem on Property Card
+    ctx.save();
+    ctx.translate(w / 2, 355);
+    ctx.globalAlpha = 0.13;
+    ctx.fillStyle = COLOR_GROUP_HEX[tile.group];
+    ctx.beginPath();
+    ctx.moveTo(0, -42);
+    ctx.lineTo(42, 0);
+    ctx.lineTo(0, 42);
+    ctx.lineTo(-42, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = COLOR_GROUP_HEX[tile.group];
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (isCorner) {
+    const cornerAccent: Record<number, string> = {
+      0: '#16A34A',
+      20: '#0284C7',
+      30: '#DC2626',
+    };
+    ctx.fillStyle = cornerAccent[tile.index] ?? '#475569';
+    ctx.fillRect(10, 10, w - 20, 86);
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(10, 96);
+    ctx.lineTo(w - 10, 96);
+    ctx.stroke();
+  }
+
+  drawTileIcon(ctx, tile, w, h, isCorner);
+
+  // Tile Name (wrapped cleanly, scaled for long names)
+  const isLongName = tile.name.length > 16;
+  ctx.fillStyle = '#0F172A';
+  ctx.font = isCorner
+    ? '800 44px "Plus Jakarta Sans", sans-serif'
+    : isLongName
+      ? '800 33px "Plus Jakarta Sans", sans-serif'
+      : '800 40px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const words = tile.name.split(' ');
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word;
+    if (ctx.measureText(test).width > w - 44 && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+
+  const lineStep = isLongName ? 40 : 48;
+  const startY = tile.group ? 196 : isCorner ? h - 122 : 344;
+  lines.slice(0, 3).forEach((ln, idx) => {
+    ctx.fillText(ln, w / 2, startY + idx * lineStep);
+  });
+
+  // Region subtitle for properties
+  if (tile.group && tile.region) {
+    ctx.fillStyle = '#475569';
+    ctx.font = '700 23px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(tile.region, w / 2, h - 112);
+  }
+
+  // Price or Tax label pill badge
+  if (tile.price || tile.taxAmount || tile.index === 0) {
+    const label = tile.price
+      ? formatRupiah(tile.price, true)
+      : tile.taxAmount
+        ? formatRupiah(tile.taxAmount, true)
+        : '+Rp 2 jt';
+    const pillBg = tile.taxAmount ? '#DC2626' : tile.index === 0 ? '#15803D' : '#0C1917';
+    const pillText = tile.taxAmount || tile.index === 0 ? '#FFFFFF' : '#FDE68A';
+    const pillW = isCorner ? 236 : 246;
+    const pillH = 56;
+    const pillY = h - 82;
+
+    ctx.fillStyle = pillBg;
+    ctx.beginPath();
+    ctx.roundRect((w - pillW) / 2, pillY, pillW, pillH, 16);
+    ctx.fill();
+
+    ctx.fillStyle = pillText;
+    ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(label, w / 2, pillY + pillH / 2 + 1);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function HouseMesh({
+  position,
+  isHotel,
+  isNight,
+}: {
+  position: [number, number, number];
+  isHotel: boolean;
+  isNight: boolean;
+}) {
+  const ref = useRef<THREE.Group>(null);
+  const progress = useRef(0);
+
+  useFrame((_s, delta) => {
+    if (!ref.current || progress.current >= 1) return;
+    progress.current = Math.min(1, progress.current + Math.min(delta, 0.05) * 4.5);
+    const t = progress.current;
+    const s = t < 0.7 ? (t / 0.7) * 1.18 : 1.18 - ((t - 0.7) / 0.3) * 0.18;
+    ref.current.scale.set(s, s, s);
+  });
+
+  const windowGlow = isNight ? 1.15 : 0.28;
+
+  if (isHotel) {
+    return (
+      <group ref={ref} position={position} scale={[0.01, 0.01, 0.01]}>
+        {/* Marble Resort Terrace Base */}
+        <mesh position={[0, 0.015, 0]} receiveShadow>
+          <boxGeometry args={[0.44, 0.03, 0.34]} />
+          <meshStandardMaterial color="#E2E8F0" roughness={0.45} />
+        </mesh>
+        {/* Lower Resort Podium */}
+        <mesh position={[0, 0.11, 0]} castShadow>
+          <boxGeometry args={[0.38, 0.18, 0.28]} />
+          <meshStandardMaterial color="#B91C1C" roughness={0.35} />
+        </mesh>
+        {/* Golden Entrance Canopy */}
+        <mesh position={[0, 0.08, 0.155]} castShadow>
+          <boxGeometry args={[0.16, 0.04, 0.08]} />
+          <meshStandardMaterial color="#FACC15" metalness={0.65} roughness={0.22} />
+        </mesh>
+        {/* Upper Ivory Tower */}
+        <mesh position={[0, 0.28, 0]} castShadow>
+          <boxGeometry args={[0.28, 0.18, 0.22]} />
+          <meshStandardMaterial color="#FFFBEB" roughness={0.35} />
+        </mesh>
+        {/* Glowing Windows (Front & Back) */}
+        {[-0.08, 0.08].map((wx, i) => (
+          <group key={i}>
+            <mesh position={[wx, 0.13, 0.142]}>
+              <planeGeometry args={[0.06, 0.06]} />
+              <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={windowGlow} />
+            </mesh>
+            <mesh position={[wx * 0.85, 0.29, 0.112]}>
+              <planeGeometry args={[0.055, 0.06]} />
+              <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={windowGlow} />
+            </mesh>
+            <mesh position={[wx * 0.85, 0.29, -0.112]} rotation={[0, Math.PI, 0]}>
+              <planeGeometry args={[0.055, 0.06]} />
+              <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={windowGlow} />
+            </mesh>
+          </group>
+        ))}
+        {/* Stepped Golden Crown Roof + Spire */}
+        <mesh position={[0, 0.41, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+          <coneGeometry args={[0.22, 0.13, 4]} />
+          <meshStandardMaterial color="#FACC15" metalness={0.65} roughness={0.22} />
+        </mesh>
+        <mesh position={[0, 0.5, 0]}>
+          <sphereGeometry args={[0.032, 8, 8]} />
+          <meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={0.6} metalness={0.7} />
+        </mesh>
+      </group>
+    );
+  }
+
+  return (
+    <group ref={ref} position={position} scale={[0.01, 0.01, 0.01]}>
+      {/* Warm Dark-Wood Plinth */}
+      <mesh position={[0, 0.02, 0]} castShadow>
+        <boxGeometry args={[0.2, 0.04, 0.2]} />
+        <meshStandardMaterial color="#78350F" roughness={0.75} />
+      </mesh>
+      {/* Cream Tropis Joglo Walls */}
+      <mesh position={[0, 0.095, 0]} castShadow>
+        <boxGeometry args={[0.17, 0.11, 0.17]} />
+        <meshStandardMaterial color="#FEF3C7" roughness={0.5} />
+      </mesh>
+      {/* Glowing Front & Back Windows */}
+      <mesh position={[0, 0.095, 0.087]}>
+        <planeGeometry args={[0.07, 0.055]} />
+        <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={windowGlow} />
+      </mesh>
+      <mesh position={[0, 0.095, -0.087]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[0.07, 0.055]} />
+        <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={windowGlow} />
+      </mesh>
+      {/* Two-Tier Joglo Hipped Roof */}
+      <mesh position={[0, 0.18, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+        <coneGeometry args={[0.16, 0.09, 4]} />
+        <meshStandardMaterial color="#16A34A" roughness={0.45} />
+      </mesh>
+      <mesh position={[0, 0.24, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+        <coneGeometry args={[0.1, 0.08, 4]} />
+        <meshStandardMaterial color="#15803D" roughness={0.45} />
+      </mesh>
+      {/* Golden Roof Peak Ornament */}
+      <mesh position={[0, 0.29, 0]}>
+        <sphereGeometry args={[0.018, 6, 6]} />
+        <meshStandardMaterial color="#FACC15" metalness={0.7} roughness={0.25} />
+      </mesh>
+    </group>
+  );
+}
+
+function JailCage3D({ active }: { active: boolean }) {
+  const ref = useRef<THREE.Group>(null);
+  const tf = TILE_TRANSFORMS[10];
+
+  useFrame((_s, delta) => {
+    if (!ref.current) return;
+    const targetY = active ? 0.11 : 2.8;
+    ref.current.position.y += (targetY - ref.current.position.y) * Math.min(1, Math.min(delta, 0.05) * 6.5);
+    ref.current.visible = ref.current.position.y < 2.6;
+  });
+
+  const barOffsets: Array<[number, number]> = [
+    [-0.38, -0.38],
+    [-0.13, -0.38],
+    [0.13, -0.38],
+    [0.38, -0.38],
+    [0.38, -0.13],
+    [0.38, 0.13],
+    [0.38, 0.38],
+    [0.13, 0.38],
+    [-0.13, 0.38],
+    [-0.38, 0.38],
+    [-0.38, 0.13],
+    [-0.38, -0.13],
+  ];
+
+  return (
+    <group ref={ref} position={[tf.x + JAIL_CELL_OFFSET.x, active ? 0.11 : 2.8, tf.z + JAIL_CELL_OFFSET.z]}>
+      {/* Orange Jail Cell Floor Highlight */}
+      <mesh position={[0, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.84, 0.84]} />
+        <meshStandardMaterial color="#EA580C" transparent opacity={0.36} />
+      </mesh>
+      {/* Top Iron Rim + Crossbar + Orange Warning Beacon */}
+      <mesh position={[0, 0.72, 0]} castShadow>
+        <boxGeometry args={[0.86, 0.05, 0.86]} />
+        <meshStandardMaterial color="#334155" metalness={0.75} roughness={0.28} />
+      </mesh>
+      <mesh position={[0, 0.38, 0]}>
+        <boxGeometry args={[0.82, 0.03, 0.82]} />
+        <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.32} wireframe />
+      </mesh>
+      <mesh position={[0, 0.78, 0]}>
+        <cylinderGeometry args={[0.065, 0.085, 0.08, 10]} />
+        <meshStandardMaterial color="#F97316" emissive="#EA580C" emissiveIntensity={active ? 1.1 : 0} />
+      </mesh>
+      {/* 12 Vertical Iron Bars */}
+      {barOffsets.map(([bx, bz], idx) => (
+        <mesh key={idx} position={[bx, 0.36, bz]} castShadow>
+          <cylinderGeometry args={[0.022, 0.022, 0.72, 8]} />
+          <meshStandardMaterial color="#475569" metalness={0.75} roughness={0.28} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function TileBeaconFrame({
+  width,
+  depth,
+  color,
+  strong,
+}: {
+  width: number;
+  depth: number;
+  color: string;
+  strong: boolean;
+}) {
+  const matRef = useRef<THREE.MeshStandardMaterial>(null);
+  useFrame(({ clock }) => {
+    if (!matRef.current) return;
+    const pulse = 0.55 + Math.sin(clock.getElapsedTime() * 5.2) * 0.45;
+    matRef.current.emissiveIntensity = (strong ? 0.95 : 0.45) + pulse * (strong ? 0.55 : 0.3);
+    matRef.current.opacity = (strong ? 0.85 : 0.55) + pulse * 0.15;
+  });
+
+  const t = 0.055;
+  const hw = width / 2 - 0.015;
+  const hd = depth / 2 - 0.015;
+
+  return (
+    <group position={[0, 0.056, 0]}>
+      {[
+        { pos: [0, 0, -hd] as [number, number, number], size: [width - 0.03, 0.018, t] as [number, number, number] },
+        { pos: [0, 0, hd] as [number, number, number], size: [width - 0.03, 0.018, t] as [number, number, number] },
+        { pos: [-hw, 0, 0] as [number, number, number], size: [t, 0.018, depth - 0.03] as [number, number, number] },
+        { pos: [hw, 0, 0] as [number, number, number], size: [t, 0.018, depth - 0.03] as [number, number, number] },
+      ].map((bar, i) => (
+        <mesh key={i} position={bar.pos}>
+          <boxGeometry args={bar.size} />
+          <meshStandardMaterial
+            ref={i === 0 ? matRef : undefined}
+            color={color}
+            emissive={color}
+            emissiveIntensity={strong ? 1.1 : 0.6}
+            transparent
+            opacity={strong ? 0.9 : 0.65}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+interface Board3DProps {
+  state: GameState;
+  inspectedTile: number | null;
+  timeOfDay: TimeOfDay;
+  onTileClick: (tileIndex: number) => void;
+}
+
+export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3DProps) {
+  const textures = useMemo(() => BOARD_TILES.map((t) => createTileTexture(t)), []);
+
+  useEffect(() => {
+    return () => {
+      textures.forEach((tex) => tex.dispose());
+    };
+  }, [textures]);
+
+  const activePlayerTile = state.players[state.currentPlayerIndex]?.position ?? null;
+  const anyInJail = state.players.some((p) => !p.bankrupt && p.inJail);
+  const isNight = timeOfDay === 'night';
+  const cornerBracketPos = HALF_BOARD + 0.16;
+
+  return (
+    <group>
+      {/* Mahogany Nusantara Outer Pedestal */}
+      <mesh position={[0, -0.32, 0]} receiveShadow castShadow>
+        <boxGeometry args={[BOARD_SPAN + 0.96, 0.24, BOARD_SPAN + 0.96]} />
+        <meshStandardMaterial color="#271207" roughness={0.6} metalness={0.14} />
+      </mesh>
+      <mesh position={[0, -0.14, 0]} receiveShadow castShadow>
+        <boxGeometry args={[BOARD_SPAN + 0.65, 0.28, BOARD_SPAN + 0.65]} />
+        <meshStandardMaterial color="#3B1D0E" roughness={0.5} metalness={0.15} />
+      </mesh>
+      {/* Gold Brass Trim Rim */}
+      <mesh position={[0, 0.015, 0]} receiveShadow>
+        <boxGeometry args={[BOARD_SPAN + 0.22, 0.06, BOARD_SPAN + 0.22]} />
+        <meshStandardMaterial color="#D97706" roughness={0.3} metalness={0.65} />
+      </mesh>
+
+      {/* 4 Ornate Brass Corner Medallions & Emerald Finials on Board Frame */}
+      {[
+        [-cornerBracketPos, -cornerBracketPos],
+        [cornerBracketPos, -cornerBracketPos],
+        [-cornerBracketPos, cornerBracketPos],
+        [cornerBracketPos, cornerBracketPos],
+      ].map(([cx, cz], i) => (
+        <group key={i} position={[cx, 0.05, cz]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.17, 0.22, 0.08, 8]} />
+            <meshStandardMaterial color="#FACC15" metalness={0.78} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 0.065, 0]} castShadow>
+            <sphereGeometry args={[0.065, 10, 10]} />
+            <meshStandardMaterial
+              color="#10B981"
+              emissive="#059669"
+              emissiveIntensity={isNight ? 0.9 : 0.28}
+              metalness={0.45}
+              roughness={0.22}
+            />
+          </mesh>
+        </group>
+      ))}
+
+      {/* 40 Interactive Tiles */}
+      {BOARD_TILES.map((tile, idx) => {
+        const tf = TILE_TRANSFORMS[idx];
+        const prop = state.properties[idx];
+        const owner = prop?.ownerId ? state.players.find((p) => p.id === prop.ownerId) : null;
+        const isMonopoly = Boolean(owner && tile.group && ownsFullColorGroup(state, owner.id, tile.group));
+        const isPending = state.pendingTileIndex === idx || state.auction?.tileIndex === idx;
+        const isHighlighted = isPending || inspectedTile === idx || activePlayerTile === idx;
+
+        return (
+          <group
+            key={idx}
+            position={[tf.x, 0.06, tf.z]}
+            rotation={[0, tf.rotationY, 0]}
+            onClick={(e) => {
+              e.stopPropagation();
+              onTileClick(idx);
+            }}
+          >
+            {/* Tile Slab */}
+            <mesh receiveShadow castShadow>
+              <boxGeometry args={[tf.width - 0.025, 0.09, tf.depth - 0.025]} />
+              <meshStandardMaterial
+                color={prop?.mortgaged ? '#94A3B8' : isPending || inspectedTile === idx ? '#FEF08A' : '#FFFFFF'}
+                emissive={isHighlighted ? '#F59E0B' : '#000000'}
+                emissiveIntensity={isPending || inspectedTile === idx ? 0.35 : activePlayerTile === idx ? 0.16 : 0}
+                roughness={0.55}
+              />
+            </mesh>
+
+            {/* Crisp Top Texture Plane */}
+            <mesh position={[0, 0.047, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+              <planeGeometry args={[tf.width - 0.045, tf.depth - 0.045]} />
+              <meshStandardMaterial
+                map={textures[idx]}
+                roughness={0.65}
+                transparent={prop?.mortgaged}
+                opacity={prop?.mortgaged ? 0.65 : 1}
+              />
+            </mesh>
+
+            {/* Pulsing Golden Beacon Frame on Active / Pending / Inspected Tile */}
+            {isHighlighted && (
+              <TileBeaconFrame
+                width={tf.width}
+                depth={tf.depth}
+                color={isPending || inspectedTile === idx ? '#FDE047' : '#F59E0B'}
+                strong={isPending || inspectedTile === idx}
+              />
+            )}
+
+            {/* Ownership Indicator Strip + Outer Corner Flagpost (never overlaps houses!) */}
+            {owner && (
+              <group>
+                <mesh position={[0, 0.065, tf.depth / 2 - 0.075]} castShadow>
+                  <boxGeometry args={[tf.width - 0.12, 0.045, 0.09]} />
+                  <meshStandardMaterial
+                    color={owner.color}
+                    emissive={owner.color}
+                    emissiveIntensity={isMonopoly ? 0.45 : 0.22}
+                  />
+                </mesh>
+                <group position={[tf.width / 2 - 0.13, 0.06, tf.depth / 2 - 0.17]}>
+                  <mesh position={[0, 0.11, 0]} castShadow>
+                    <cylinderGeometry args={[0.018, 0.022, 0.22, 8]} />
+                    <meshStandardMaterial color="#F8FAFC" metalness={0.55} roughness={0.28} />
+                  </mesh>
+                  <mesh position={[0, 0.24, 0]} castShadow>
+                    <sphereGeometry args={[isMonopoly ? 0.058 : 0.048, 10, 10]} />
+                    <meshStandardMaterial
+                      color={isMonopoly ? '#FACC15' : owner.color}
+                      emissive={owner.color}
+                      emissiveIntensity={0.55}
+                    />
+                  </mesh>
+                </group>
+              </group>
+            )}
+
+            {/* 3D Houses / Hotel */}
+            {prop && prop.houses === 5 && (
+              <HouseMesh position={[0, 0.05, -tf.depth / 2 + 0.19]} isHotel isNight={isNight} />
+            )}
+            {prop && prop.houses > 0 && prop.houses < 5 && (
+              <group position={[0, 0.05, -tf.depth / 2 + 0.19]}>
+                {Array.from({ length: prop.houses }).map((_, hIdx) => {
+                  const spread = (hIdx - (prop.houses - 1) / 2) * 0.235;
+                  return <HouseMesh key={hIdx} position={[spread, 0, 0]} isHotel={false} isNight={isNight} />;
+                })}
+              </group>
+            )}
+          </group>
+        );
+      })}
+
+      {/* Corner 20 Free Parking Pot 3D Gold Pile when pot > 0 */}
+      {state.houseRules.freeParkingPot && state.freeParkingPot > 0 && (
+        <group position={[TILE_TRANSFORMS[20].x + 0.42, 0.13, TILE_TRANSFORMS[20].z - 0.42]}>
+          {[0, 0.045, 0.09].map((cy, i) => (
+            <mesh key={i} position={[i * 0.04 - 0.04, cy, 0]} castShadow>
+              <cylinderGeometry args={[0.12 - i * 0.015, 0.12 - i * 0.015, 0.04, 14]} />
+              <meshStandardMaterial color="#FACC15" emissive="#F59E0B" emissiveIntensity={0.35} metalness={0.75} roughness={0.2} />
+            </mesh>
+          ))}
+        </group>
+      )}
+
+      {/* Animated 3D Jail Cage on Tile 10 */}
+      <JailCage3D active={anyInJail} />
+    </group>
+  );
+}

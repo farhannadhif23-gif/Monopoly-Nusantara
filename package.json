@@ -1,0 +1,15 @@
+{
+  "name": "monopoli-nusantara",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm test -w packages/shared && npm test -w apps/server",
+    "build": "npm run build -w packages/shared && npm run build -w apps/server && npm run build -w apps/mobile",
+    "dev:server": "npm run dev -w apps/server",
+    "dev:mobile": "npm run dev -w apps/mobile"
+  }
+}

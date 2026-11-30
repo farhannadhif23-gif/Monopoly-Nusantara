@@ -1,0 +1,630 @@
+import { useEffect, useState } from 'react';
+import {
+  BOARD_TILES,
+  COLOR_GROUP_HEX,
+  COLOR_GROUP_TILES,
+  JAIL_FINE,
+  TOKEN_DEFS,
+  calculateNetWorth,
+  formatRupiah,
+  ownsFullColorGroup,
+  type ColorGroup,
+  type TokenId,
+} from '@monopoli/shared';
+import {
+  Building2,
+  Camera,
+  Clock,
+  Dices,
+  FastForward,
+  Handshake,
+  Home,
+  MessageCircle,
+  Moon,
+  Music,
+  ScrollText,
+  SkipForward,
+  Sun,
+  Sunset,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { useGameStore } from '../store/gameStore';
+import { DieFaceSVG } from './DiceRevealOverlay';
+
+const TOKEN_BADGE: Record<TokenId, string> = {
+  bajaj: '🛺',
+  komodo: '🦎',
+  pinisi: '⛵',
+  garuda: '🦅',
+  monas: '🗼',
+  wayang: '🎭',
+  angklung: '🎋',
+  becak: '🚲',
+};
+
+export function GameHUD() {
+  const {
+    gameState,
+    playType,
+    profile,
+    room,
+    rolling,
+    diceReveal,
+    isAnimatingMove,
+    cameraMode,
+    setCameraMode,
+    timeOfDay,
+    cycleTimeOfDay,
+    muted,
+    toggleMute,
+    bgmOn,
+    toggleBgm,
+    aiSpeed,
+    toggleAiSpeed,
+    dispatchAction,
+    setShowManageModal,
+    setShowTradeModal,
+    setShowChatDrawer,
+    setInspectedTile,
+    unreadChat,
+    goHome,
+    passAndPlayHandoff,
+    dismissHandoff,
+  } = useGameStore();
+
+  const [showLogDrawer, setShowLogDrawer] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(Date.now());
+
+  useEffect(() => {
+    if (playType !== 'online' || !room?.turnDeadline) return;
+    const t = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(t);
+  }, [playType, room?.turnDeadline]);
+
+  if (!gameState) return null;
+
+  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
+  const isMyTurn =
+    playType === 'pass_and_play'
+      ? !currentPlayer.isAI
+      : currentPlayer.id === profile.playerId && !currentPlayer.isAI;
+
+  const isBusy = rolling || diceReveal || isAnimatingMove;
+  const turnSecondsLeft =
+    playType === 'online' && room?.turnDeadline
+      ? Math.max(0, Math.ceil((room.turnDeadline - nowMs) / 1000))
+      : null;
+
+  const currentTile = BOARD_TILES[currentPlayer.position];
+  const canManageOrTrade =
+    !isBusy && isMyTurn && (gameState.phase === 'WAITING_ROLL' || gameState.phase === 'TURN_END');
+
+  const cycleCamera = () => {
+    const order = ['cinematic', 'overview', 'follow', 'action'] as const;
+    const next = order[(order.indexOf(cameraMode) + 1) % order.length];
+    setCameraMode(next);
+  };
+
+  const cameraLabel: Record<typeof cameraMode, string> = {
+    cinematic: 'Auto',
+    overview: 'Penuh',
+    follow: 'Ikut',
+    action: 'Aksi',
+  };
+
+  const timeLabel = timeOfDay === 'day' ? 'Siang' : timeOfDay === 'sunset' ? 'Senja' : 'Malam';
+
+  return (
+    <>
+      {/* Pass & Play Handoff Curtain */}
+      {passAndPlayHandoff && (
+        <div className="fixed inset-0 z-50 bg-[#0C1917]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-pop-in">
+          <div className="text-xs uppercase tracking-widest text-amber-300 font-semibold">Pass &amp; Play</div>
+          <h2 className="font-display text-3xl font-bold mt-2">Serahkan HP ke {passAndPlayHandoff}</h2>
+          <button
+            type="button"
+            onClick={dismissHandoff}
+            className="mt-6 px-8 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-base shadow-xl"
+          >
+            Saya Siap Main!
+          </button>
+        </div>
+      )}
+
+      {/* Top Overlay: Player Cards + Utility Buttons */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-pad p-2.5 flex flex-col gap-2">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-start sm:justify-between gap-2">
+          {/* 4 Player Strip (clickable for full portfolio inspection) */}
+          <div className="pointer-events-auto flex gap-1.5 overflow-x-auto w-full sm:max-w-[70%] pb-1">
+            {gameState.players.map((p, idx) => {
+              const active = idx === gameState.currentPlayerIndex;
+              const pProps = Object.values(gameState.properties).filter((pr) => pr.ownerId === p.id);
+              const netWorth = p.bankrupt ? 0 : calculateNetWorth(gameState, p.id);
+              const monopolyGroups = (Object.keys(COLOR_GROUP_TILES) as ColorGroup[]).filter((g) =>
+                ownsFullColorGroup(gameState, p.id, g),
+              );
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSelectedPlayerId(p.id)}
+                  title={`Lihat aset ${p.name}`}
+                  className={`text-left shrink-0 px-2.5 py-1.5 rounded-xl backdrop-blur-md border transition cursor-pointer ${
+                    p.bankrupt
+                      ? 'bg-[#0C1917]/55 border-white/5 opacity-45 line-through'
+                      : active
+                        ? 'bg-[#132623]/95 border-amber-400 shadow-lg shadow-amber-500/20 ring-1 ring-amber-400/40'
+                        : 'bg-[#0C1917]/80 border-white/15 hover:border-amber-400/40'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-4 h-4 rounded-md shrink-0 flex items-center justify-center text-[10px] border border-white/25"
+                      style={{ backgroundColor: `${p.color}55`, borderColor: p.color }}
+                    >
+                      {TOKEN_BADGE[p.token]}
+                    </span>
+                    <span className="text-xs font-bold truncate max-w-[74px]">{p.name}</span>
+                    {active && !p.bankrupt && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                    )}
+                    {p.inJail && (
+                      <span className="text-[9px] px-1 rounded bg-orange-500/25 text-orange-300 font-bold">
+                        ⛓️{p.jailTurns}/3
+                      </span>
+                    )}
+                    {p.freeJailCards > 0 && <span className="text-[9px]">🪪</span>}
+                    {monopolyGroups.length > 0 && (
+                      <span className="text-[9px] text-amber-300 font-extrabold">★{monopolyGroups.length}</span>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-extrabold text-amber-300 mt-0.5">
+                    {formatRupiah(p.cash, true)}
+                  </div>
+                  {!p.bankrupt && (
+                    <div className="text-[9px] text-emerald-300/85 font-semibold">
+                      Aset: {formatRupiah(netWorth, true)}
+                    </div>
+                  )}
+                  {pProps.length > 0 && (
+                    <div className="flex flex-wrap gap-0.5 mt-1 max-w-[96px]">
+                      {pProps.slice(0, 10).map((pr) => {
+                        const t = BOARD_TILES[pr.tileIndex];
+                        return (
+                          <span
+                            key={pr.tileIndex}
+                            title={t.name}
+                            className={`w-2 h-2 rounded-sm ${pr.mortgaged ? 'opacity-35' : ''}`}
+                            style={{ backgroundColor: t.group ? COLOR_GROUP_HEX[t.group] : '#94A3B8' }}
+                          />
+                        );
+                      })}
+                      {pProps.length > 10 && (
+                        <span className="text-[8px] text-slate-400 leading-none">+{pProps.length - 10}</span>
+                      )}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right Quick Controls */}
+          <div className="pointer-events-auto flex items-center justify-end gap-1.5 shrink-0">
+            {playType === 'solo' && (
+              <button
+                type="button"
+                onClick={toggleAiSpeed}
+                title={`Kecepatan AI: ${aiSpeed}x`}
+                className={`px-2 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-0.5 ${
+                  aiSpeed === 2
+                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                    : 'bg-[#0C1917]/85 border-white/15 text-slate-200'
+                }`}
+              >
+                <FastForward className="w-3.5 h-3.5" />
+                {aiSpeed}x
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={cycleTimeOfDay}
+              title={`Suasana: ${timeLabel}`}
+              className={`px-2 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-1 ${
+                timeOfDay === 'night'
+                  ? 'bg-[#0C1917]/95 border-sky-400/50 text-sky-200'
+                  : timeOfDay === 'sunset'
+                    ? 'bg-orange-950/85 border-orange-400/50 text-orange-200'
+                    : 'bg-[#0C1917]/85 border-white/15 text-amber-300'
+              }`}
+            >
+              {timeOfDay === 'day' ? (
+                <Sun className="w-3.5 h-3.5" />
+              ) : timeOfDay === 'sunset' ? (
+                <Sunset className="w-3.5 h-3.5" />
+              ) : (
+                <Moon className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">{timeLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={cycleCamera}
+              title={`Kamera: ${cameraLabel[cameraMode]}`}
+              className="px-2 py-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200 hover:bg-[#132623] flex items-center gap-1 text-[11px] font-bold"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{cameraLabel[cameraMode]}</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleBgm}
+              title="Musik Latar"
+              className={`p-2 rounded-xl border ${
+                bgmOn ? 'bg-amber-400/25 border-amber-400 text-amber-200' : 'bg-[#0C1917]/85 border-white/15 text-slate-300'
+              }`}
+            >
+              <Music className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleMute}
+              title="Suara"
+              className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200"
+            >
+              {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            {playType === 'online' && room && (
+              <button
+                type="button"
+                onClick={() => setShowChatDrawer(true)}
+                aria-label="Buka obrolan"
+                className="relative p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-sky-300"
+              >
+                <MessageCircle className="w-4 h-4" />
+                {unreadChat > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-[10px] font-bold flex items-center justify-center">
+                    {unreadChat}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setConfirmExit(true)}
+              title="Menu Utama"
+              className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200"
+            >
+              <Home className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Live Ticker (clickable to open log history) & Free Parking Pot */}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowLogDrawer((v) => !v)}
+            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C1917]/80 hover:bg-[#132623] border border-white/10 text-[11px] text-slate-200 truncate max-w-[75%]"
+            title="Lihat riwayat kejadian"
+          >
+            <ScrollText className="w-3 h-3 text-amber-300 shrink-0" />
+            <span className="truncate">
+              {gameState.logs[gameState.logs.length - 1] ?? `Giliran ${currentPlayer.name}`}
+            </span>
+          </button>
+          {gameState.houseRules.freeParkingPot && gameState.freeParkingPot > 0 && (
+            <div className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold">
+              🅿️ Pot: {formatRupiah(gameState.freeParkingPot, true)}
+            </div>
+          )}
+        </div>
+
+        {/* Expandable Log History Panel */}
+        {showLogDrawer && (
+          <div className="pointer-events-auto max-w-md max-h-48 overflow-y-auto rounded-2xl bg-[#0C1917]/95 border border-amber-400/25 backdrop-blur-md p-3 space-y-1.5 shadow-2xl animate-pop-in">
+            <div className="flex items-center justify-between pb-1 border-b border-white/10">
+              <span className="text-[11px] font-bold text-amber-300">Riwayat Pertandingan</span>
+              <button
+                type="button"
+                aria-label="Tutup riwayat"
+                onClick={() => setShowLogDrawer(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {[...gameState.logs].slice(-25).reverse().map((line, idx) => (
+              <div key={idx} className="text-[11px] text-slate-300 leading-snug">
+                • {line}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Player Portfolio Inspector Modal */}
+      {selectedPlayerId && (() => {
+        const target = gameState.players.find((pl) => pl.id === selectedPlayerId);
+        if (!target) return null;
+        const tokenName = TOKEN_DEFS.find((tk) => tk.id === target.token)?.name ?? target.token;
+        const ownedList = Object.values(gameState.properties)
+          .filter((pr) => pr.ownerId === target.id)
+          .sort((a, b) => a.tileIndex - b.tileIndex);
+        const netWorth = target.bankrupt ? 0 : calculateNetWorth(gameState, target.id);
+
+        return (
+          <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-md max-h-[82vh] bg-[#132623] border border-amber-400/35 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in">
+              <div className="p-4 border-b border-white/10 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-3.5 h-3.5 rounded-sm shrink-0" style={{ backgroundColor: target.color }} />
+                  <div>
+                    <div className="font-display text-lg font-bold flex items-center gap-2">
+                      <span>{target.name}</span>
+                      {target.isAI && (
+                        <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-bold uppercase">
+                          AI {target.aiDifficulty ?? 'pintar'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-emerald-100/70">
+                      Bidak: {tokenName} • Bebas Penjara: {target.freeJailCards}x
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlayerId(null)}
+                  aria-label="Tutup profil pemain"
+                  className="p-2 rounded-xl bg-[#0C1917] hover:bg-[#19332F]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 p-4 pb-2 text-xs">
+                <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3">
+                  <div className="text-emerald-200/70 text-[10px] uppercase font-bold">Saldo Tunai</div>
+                  <div className="font-display text-base font-bold text-amber-300 mt-0.5">
+                    {formatRupiah(target.cash, true)}
+                  </div>
+                </div>
+                <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3">
+                  <div className="text-emerald-200/70 text-[10px] uppercase font-bold">Total Kekayaan</div>
+                  <div className="font-display text-base font-bold text-emerald-300 mt-0.5">
+                    {target.bankrupt ? 'Bangkrut' : formatRupiah(netWorth, true)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-4 pb-4 pt-2 overflow-y-auto space-y-1.5 flex-1 text-xs">
+                <div className="text-[11px] font-bold text-emerald-200/75 mb-1">
+                  Daftar Properti ({ownedList.length})
+                </div>
+                {ownedList.length === 0 ? (
+                  <div className="text-center text-slate-400 py-6">Belum memiliki properti.</div>
+                ) : (
+                  ownedList.map((pr) => {
+                    const t = BOARD_TILES[pr.tileIndex];
+                    return (
+                      <button
+                        key={pr.tileIndex}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPlayerId(null);
+                          setInspectedTile(pr.tileIndex);
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-[#0C1917]/80 hover:bg-[#19332F] border border-white/10 text-left"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-6 rounded-sm shrink-0"
+                            style={{ backgroundColor: t.group ? COLOR_GROUP_HEX[t.group] : '#64748B' }}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold truncate">{t.name}</div>
+                            <div className="text-[10px] text-slate-400">{t.region ?? t.type}</div>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-semibold shrink-0">
+                          {pr.mortgaged ? (
+                            <span className="text-rose-400">Digadai</span>
+                          ) : pr.houses === 5 ? (
+                            <span className="text-amber-300">🏨 Hotel</span>
+                          ) : pr.houses > 0 ? (
+                            <span className="text-emerald-300">🏠 {pr.houses}</span>
+                          ) : (
+                            <span className="text-slate-400">Tanah</span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Confirm Exit Modal */}
+      {confirmExit && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-xs bg-[#132623] border border-amber-400/35 rounded-3xl p-5 space-y-4 text-center shadow-2xl animate-pop-in">
+            <h3 className="font-display text-lg font-bold text-amber-300">Keluar ke Menu Utama?</h3>
+            <p className="text-xs text-emerald-100/75">
+              {playType === 'online'
+                ? 'Kamu akan meninggalkan room multiplayer saat ini.'
+                : 'Progres permainan offline tersimpan otomatis dan bisa dilanjutkan nanti.'}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmExit(false)}
+                className="py-2.5 rounded-2xl bg-[#0C1917] hover:bg-[#19332F] border border-white/10 text-xs font-bold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmExit(false);
+                  goHome();
+                }}
+                className="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+              >
+                Keluar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Action Bar (Thumb-Friendly Mobile Controls) */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 safe-pad p-3 flex flex-col sm:flex-row items-center justify-between gap-2">
+        {/* Active Tile & Dice Readout */}
+        <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#0C1917]/90 border border-amber-400/25 backdrop-blur-md text-xs shadow-lg">
+          <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 text-amber-300 text-[10px] font-bold">
+            #{gameState.turnNumber}
+          </span>
+          <span className="font-bold text-amber-300">{currentPlayer.name}</span>
+          <span className="text-slate-400">•</span>
+          <span className="text-slate-200 truncate max-w-[130px]">{currentTile.name}</span>
+          {gameState.lastDice && (
+            <span className="ml-1 px-2 py-0.5 rounded-lg bg-white/10 font-mono font-bold text-white flex items-center gap-1">
+              {rolling ? (
+                <span className="text-amber-300">? + ?</span>
+              ) : (
+                <>
+                  <DieFaceSVG value={gameState.lastDice[0]} size={18} highlight={gameState.lastDice[0] === gameState.lastDice[1]} />
+                  <DieFaceSVG value={gameState.lastDice[1]} size={18} highlight={gameState.lastDice[0] === gameState.lastDice[1]} />
+                  <span className="text-[11px] text-amber-200 ml-0.5">
+                    {gameState.lastDice[0] + gameState.lastDice[1]}
+                  </span>
+                </>
+              )}
+            </span>
+          )}
+          {turnSecondsLeft !== null && (
+            <span
+              className={`ml-1 px-2 py-0.5 rounded-lg font-mono font-bold flex items-center gap-1 ${
+                turnSecondsLeft <= 8
+                  ? 'bg-rose-500/25 text-rose-300'
+                  : turnSecondsLeft <= 15
+                    ? 'bg-amber-500/25 text-amber-300'
+                    : 'bg-white/10 text-slate-200'
+              }`}
+            >
+              <Clock className="w-3 h-3" />
+              {turnSecondsLeft}s
+            </span>
+          )}
+        </div>
+
+        {/* Primary Action Buttons */}
+        <div className="pointer-events-auto flex items-center gap-2">
+          {canManageOrTrade && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowManageModal(true)}
+                className="flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-[#132623]/95 hover:bg-[#19332F] border border-emerald-400/30 text-xs font-bold shadow-lg"
+              >
+                <Building2 className="w-4 h-4 text-emerald-400" /> Kelola
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTradeModal(true)}
+                className="flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-[#132623]/95 hover:bg-[#19332F] border border-sky-400/30 text-xs font-bold shadow-lg"
+              >
+                <Handshake className="w-4 h-4 text-sky-400" /> Trade
+              </button>
+            </>
+          )}
+
+          {isMyTurn && gameState.phase === 'WAITING_ROLL' && currentPlayer.inJail && (
+            <>
+              {currentPlayer.freeJailCards > 0 && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => dispatchAction({ type: 'USE_JAIL_CARD', playerId: currentPlayer.id })}
+                  className="px-3.5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 font-bold text-xs shadow-lg"
+                >
+                  Pakai Kartu Bebas
+                </button>
+              )}
+              {currentPlayer.cash >= JAIL_FINE && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => dispatchAction({ type: 'PAY_JAIL_FINE', playerId: currentPlayer.id })}
+                  className="px-3.5 py-3 rounded-2xl bg-orange-500 hover:bg-orange-400 disabled:opacity-50 text-slate-950 font-bold text-xs shadow-lg"
+                >
+                  Bayar {formatRupiah(JAIL_FINE, true)}
+                </button>
+              )}
+            </>
+          )}
+
+          {isMyTurn && gameState.phase === 'WAITING_ROLL' && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })}
+              className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 disabled:opacity-50 text-slate-950 font-display font-bold text-base shadow-[0_8px_28px_rgba(245,158,11,0.35)] border border-amber-200/70 active:scale-95 transition"
+            >
+              <Dices className="w-5 h-5" />
+              <span>
+                {rolling
+                  ? 'MENGOCOK...'
+                  : diceReveal
+                    ? 'HASIL DADU...'
+                    : isAnimatingMove
+                      ? 'BERJALAN...'
+                      : currentPlayer.consecutiveDoubles > 0
+                        ? 'LEMPAR LAGI!'
+                        : 'LEMPAR DADU'}
+              </span>
+              {!isBusy && (
+                <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 rounded-md bg-slate-950/15 text-[10px] font-sans font-extrabold">
+                  Spasi
+                </kbd>
+              )}
+            </button>
+          )}
+
+          {isMyTurn && gameState.phase === 'TURN_END' && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })}
+              className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 disabled:opacity-50 text-white font-display font-bold text-base shadow-xl border border-emerald-300/40 active:scale-95 transition"
+            >
+              <SkipForward className="w-5 h-5" />
+              <span>{isBusy ? 'BERJALAN...' : 'AKHIRI GILIRAN'}</span>
+              {!isBusy && (
+                <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 rounded-md bg-black/25 text-[10px] font-sans font-bold">
+                  Spasi
+                </kbd>
+              )}
+            </button>
+          )}
+
+          {!isMyTurn && gameState.phase !== 'AUCTION' && gameState.phase !== 'TRADE_PENDING' && (
+            <div className="px-4 py-2.5 rounded-2xl bg-[#0C1917]/85 border border-white/15 text-xs text-emerald-100/85 shadow-lg">
+              {gameState.phase === 'DEBT_RESOLUTION'
+                ? `${currentPlayer.name} sedang melunasi utang...`
+                : `Menunggu ${currentPlayer.name}...`}
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

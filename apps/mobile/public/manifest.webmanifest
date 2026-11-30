@@ -1,0 +1,10 @@
+{
+  "name": "Monopoli Nusantara 3D",
+  "short_name": "Monopoli ID",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "description": "Game Monopoli 3D bertema Indonesia dengan mabar online, AI 3 level, Quick Mode, dan House Rules."
+}

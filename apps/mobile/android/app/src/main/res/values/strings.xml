@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Monopoli Nusantara</string>
+    <string name="title_activity_main">Monopoli Nusantara</string>
+    <string name="package_name">id.monopoli.nusantara</string>
+    <string name="custom_url_scheme">id.monopoli.nusantara</string>
+</resources>
