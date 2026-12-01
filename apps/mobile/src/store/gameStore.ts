@@ -28,6 +28,7 @@ import type { CameraMode } from '../scene/CameraRig';
 
 const SAVE_KEY = 'monopoli_nusantara_save_v1';
 const PROFILE_KEY = 'monopoli_nusantara_profile_v1';
+const TAB_PLAYER_ID_KEY = 'monopoli_nusantara_tab_player_id_v1';
 
 interface SavedMatch {
   playType: 'solo' | 'pass_and_play';
@@ -41,21 +42,34 @@ interface Profile {
   token: TokenId;
 }
 
+function getOrCreateTabPlayerId(): string {
+  try {
+    const existing = sessionStorage.getItem(TAB_PLAYER_ID_KEY);
+    if (existing && existing.trim().length > 0) {
+      return existing;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const freshId = `u_${Math.random().toString(36).slice(2, 10)}`;
+  try {
+    sessionStorage.setItem(TAB_PLAYER_ID_KEY, freshId);
+  } catch {
+    // ignore storage errors
+  }
+  return freshId;
+}
+
 function loadProfile(): Profile {
+  const tabPlayerId = getOrCreateTabPlayerId();
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<Profile>;
       const validToken = TOKEN_DEFS.some((t) => t.id === parsed?.token);
-      if (
-        parsed &&
-        typeof parsed.playerId === 'string' &&
-        parsed.playerId.trim().length > 0 &&
-        typeof parsed.playerName === 'string' &&
-        validToken
-      ) {
+      if (parsed && typeof parsed.playerName === 'string' && validToken) {
         return {
-          playerId: parsed.playerId,
+          playerId: tabPlayerId,
           playerName: parsed.playerName,
           token: parsed.token as TokenId,
         };
@@ -65,12 +79,12 @@ function loadProfile(): Profile {
     // ignore storage errors
   }
   const fresh: Profile = {
-    playerId: `u_${Math.random().toString(36).slice(2, 10)}`,
+    playerId: tabPlayerId,
     playerName: 'Pemain Nusantara',
     token: 'bajaj',
   };
   try {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(fresh));
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ playerName: fresh.playerName, token: fresh.token }));
   } catch {
     // ignore
   }
@@ -687,9 +701,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!saved) return;
     const gs = saved.gameState;
     const aiPlayers = gs.players.filter((p) => p.isAI);
+    const savedHuman = saved.playType === 'solo' ? gs.players.find((p) => !p.isAI) : undefined;
+    if (savedHuman) {
+      try {
+        sessionStorage.setItem(TAB_PLAYER_ID_KEY, savedHuman.id);
+      } catch {
+        // ignore
+      }
+    }
     set((s) => ({
       screen: 'game',
       playType: saved.playType,
+      profile: savedHuman ? { ...s.profile, playerId: savedHuman.id } : s.profile,
       gameState: gs,
       savedMatch: saved,
       offlineMode: gs.mode,
