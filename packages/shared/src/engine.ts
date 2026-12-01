@@ -148,6 +148,41 @@ export function getEffectiveRent(
   return 0;
 }
 
+export function describeRentDetail(
+  state: GameState,
+  tileIndex: number,
+  diceTotal: number,
+  overrides?: { transportMultiplier?: number; utilityDiceMultiplier?: number },
+): string {
+  const tile = BOARD_TILES[tileIndex];
+  const prop = state.properties[tileIndex];
+  if (!prop || !prop.ownerId) return '';
+
+  if (tile.type === 'property' && tile.group) {
+    if (prop.houses === 5) return 'Hotel';
+    if (prop.houses > 0) return `${prop.houses} Rumah`;
+    return ownsFullColorGroup(state, prop.ownerId, tile.group) ? 'Monopoli 2×' : 'Tanah Kosong';
+  }
+
+  if (tile.type === 'transport') {
+    const ownedTransports = TRANSPORT_TILES.filter(
+      (idx) => state.properties[idx]?.ownerId === prop.ownerId && !state.properties[idx]?.mortgaged,
+    ).length;
+    const suffix = overrides?.transportMultiplier && overrides.transportMultiplier > 1 ? ` (${overrides.transportMultiplier}× Kartu)` : '';
+    return `${ownedTransports}/4 Transportasi${suffix}`;
+  }
+
+  if (tile.type === 'utility') {
+    const ownedUtilities = UTILITY_TILES.filter(
+      (idx) => state.properties[idx]?.ownerId === prop.ownerId && !state.properties[idx]?.mortgaged,
+    ).length;
+    const mult = overrides?.utilityDiceMultiplier ?? (ownedUtilities >= 2 ? 10 : 4);
+    return `${mult}× Dadu (${diceTotal})`;
+  }
+
+  return '';
+}
+
 export function canBuildHouse(
   state: GameState,
   playerId: string,
@@ -413,6 +448,8 @@ function chargePlayer(
     creditors?: Array<{ playerId: string; amount: number }>;
     pendingMoveTotal?: number;
     pendingDebts?: DebtState[];
+    rentTileIndex?: number;
+    rentDetail?: string;
   },
 ): boolean {
   if (amount <= 0) return true;
@@ -448,6 +485,8 @@ function chargePlayer(
     addToFreeParking,
     pendingMoveTotal: extra?.pendingMoveTotal,
     pendingDebts: extra?.pendingDebts,
+    rentTileIndex: extra?.rentTileIndex,
+    rentDetail: extra?.rentDetail,
     amount,
     reason,
     returnPhase,
@@ -530,21 +569,51 @@ function resolveLanding(
         return;
       }
       const rent = getEffectiveRent(state, tile.index, diceTotal, overrides);
+      const owner = state.players.find((p) => p.id === prop.ownerId)!;
       if (rent > 0) {
-        const owner = state.players.find((p) => p.id === prop.ownerId)!;
-        const paid = chargePlayer(state, events, player.id, owner.id, rent, `Sewa ${tile.name}`, nextAfter);
+        const rentDetail = describeRentDetail(state, tile.index, diceTotal, overrides);
+        const paid = chargePlayer(state, events, player.id, owner.id, rent, `Sewa ${tile.name}`, nextAfter, false, {
+          rentTileIndex: tile.index,
+          rentDetail,
+        });
         if (paid) {
-          addLog(state, `${player.name} membayar sewa ${formatRupiah(rent)} ke ${owner.name} (${tile.name}).`);
+          addLog(
+            state,
+            `${player.name} mendarat di ${tile.name} milik ${owner.name} dan membayar sewa ${formatRupiah(rent)}.`,
+          );
           events.push({
             type: 'RENT_PAID',
             fromPlayerId: player.id,
             toPlayerId: owner.id,
             tileIndex: tile.index,
             amount: rent,
+            detail: rentDetail,
           });
           finishActionToNextPhase(state);
         }
       } else {
+        if (prop.mortgaged) {
+          addLog(state, `${player.name} mendarat di ${tile.name} milik ${owner.name} — bebas sewa (Sedang Digadai).`);
+          events.push({
+            type: 'RENT_WAIVED',
+            playerId: player.id,
+            ownerId: owner.id,
+            tileIndex: tile.index,
+            reason: 'mortgaged',
+          });
+        } else if (state.houseRules.noRentInJail && owner.inJail) {
+          addLog(
+            state,
+            `${player.name} mendarat di ${tile.name} milik ${owner.name} — bebas sewa (Pemilik di Penjara).`,
+          );
+          events.push({
+            type: 'RENT_WAIVED',
+            playerId: player.id,
+            ownerId: owner.id,
+            tileIndex: tile.index,
+            reason: 'owner_in_jail',
+          });
+        }
         finishActionToNextPhase(state);
       }
       return;
@@ -931,7 +1000,13 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       state.lastDice = [d1, d2];
       state.hasRolledThisTurn = true;
       state.lastCard = null;
-      events.push({ type: 'DICE_ROLLED', playerId: currentPlayer.id, dice: [d1, d2], isDouble });
+      events.push({
+        type: 'DICE_ROLLED',
+        playerId: currentPlayer.id,
+        dice: [d1, d2],
+        isDouble,
+        rollId: action.actionId,
+      });
 
       if (currentPlayer.inJail) {
         if (isDouble) {
@@ -1422,7 +1497,18 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       if (debtor.cash < state.debt.amount) {
         return { state: prevState, events: [], error: 'Saldo masih belum cukup untuk melunasi utang.' };
       }
-      const { creditorId, creditors, addToFreeParking, pendingMoveTotal, pendingDebts, amount, reason, returnPhase } = state.debt;
+      const {
+        creditorId,
+        creditors,
+        addToFreeParking,
+        pendingMoveTotal,
+        pendingDebts,
+        rentTileIndex,
+        rentDetail,
+        amount,
+        reason,
+        returnPhase,
+      } = state.debt;
       debtor.cash -= amount;
       events.push({ type: 'CASH_CHANGED', playerId: debtor.id, delta: -amount, reason });
       if (creditors && creditors.length > 0) {
@@ -1438,11 +1524,28 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
         if (creditor && !creditor.bankrupt) {
           creditor.cash += amount;
           events.push({ type: 'CASH_CHANGED', playerId: creditorId, delta: amount, reason });
+          if (rentTileIndex !== undefined) {
+            const rentTile = BOARD_TILES[rentTileIndex];
+            events.push({
+              type: 'RENT_PAID',
+              fromPlayerId: debtor.id,
+              toPlayerId: creditorId,
+              tileIndex: rentTileIndex,
+              amount,
+              detail: rentDetail,
+            });
+            addLog(
+              state,
+              `${debtor.name} melunasi sewa ${rentTile?.name ?? ''} sebesar ${formatRupiah(amount)} ke ${creditor.name}.`,
+            );
+          }
         }
       } else if (addToFreeParking && state.houseRules.freeParkingPot) {
         state.freeParkingPot += amount;
       }
-      addLog(state, `${debtor.name} berhasil melunasi utang ${formatRupiah(amount)}.`);
+      if (rentTileIndex === undefined) {
+        addLog(state, `${debtor.name} berhasil melunasi utang ${formatRupiah(amount)}.`);
+      }
       if (pendingDebts && pendingDebts.length > 0) {
         const [nextDebt, ...rest] = pendingDebts;
         state.debt = { ...nextDebt, pendingDebts: rest.length > 0 ? rest : undefined };

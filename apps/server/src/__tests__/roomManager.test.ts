@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AUCTION_INITIAL_MS,
   RECONNECT_GRACE_MS,
+  TRADE_TIME_EXTENSION_MS,
   TRADE_TIMEOUT_MS,
   TURN_TIMEOUT_MS,
 } from '@monopoli/shared';
@@ -268,5 +269,83 @@ describe('Authoritative Multiplayer RoomManager', () => {
     // 4.3s after roll (animations settled), AI proceeds cleanly
     const followUpTicks = mgr.tickTimers(24_300);
     expect(followUpTicks.length).toBeGreaterThan(0);
+  });
+
+  it('deduplicates duplicate ROLL_DICE packets with the same actionId even on doubles (TC-02)', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'Budi' });
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Siti' });
+    mgr.startMatch(room.code, 'u1', 10_000);
+
+    // sanitizeClientAction preserves actionId while still stripping forcedDice/now
+    const sanitized = sanitizeClientAction(
+      { type: 'ROLL_DICE', playerId: 'u1', actionId: 'roll-abc-1', forcedDice: [2, 2], now: 999 },
+      'u1',
+    );
+    expect(sanitized.error).toBeUndefined();
+    expect(sanitized.action).toEqual({ type: 'ROLL_DICE', playerId: 'u1', actionId: 'roll-abc-1' });
+
+    // Force doubles landing on Pajak Penghasilan (tile 4) so phase stays WAITING_ROLL
+    const r1 = mgr.submitAction(
+      room.code,
+      { type: 'ROLL_DICE', playerId: 'u1', actionId: 'roll-dup-1', forcedDice: [2, 2] },
+      11_000,
+    );
+    expect(r1.error).toBeUndefined();
+    expect(r1.deduplicated).toBeUndefined();
+    expect(r1.room?.gameState?.phase).toBe('WAITING_ROLL');
+    expect(r1.room?.gameState?.players[0].position).toBe(4);
+
+    // Resend exact same actionId -> must be deduplicated without moving avatar a second time
+    const r2 = mgr.submitAction(
+      room.code,
+      { type: 'ROLL_DICE', playerId: 'u1', actionId: 'roll-dup-1', forcedDice: [2, 2] },
+      11_200,
+    );
+    expect(r2.error).toBeUndefined();
+    expect(r2.deduplicated).toBe(true);
+    expect(r2.result?.events).toHaveLength(0);
+    expect(mgr.getRoomState(room.code)?.gameState?.players[0].position).toBe(4);
+  });
+
+  it('grants +60s trade extension at most once per turn and resets on next turn (TC-06 & TC-07)', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'Budi' });
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Siti' });
+    mgr.startMatch(room.code, 'u1', 10_000);
+
+    const initialDeadline = mgr.getRoomState(room.code)!.turnDeadline!;
+    expect(initialDeadline).toBe(10_000 + TURN_TIMEOUT_MS);
+    expect(mgr.getRoomState(room.code)!.tradeTimeExtended).toBe(false);
+
+    // Non-active player cannot extend
+    const denied = mgr.extendTradeTime(room.code, 'u2', 35_000);
+    expect(denied.error).toBeDefined();
+    expect(denied.extended).toBe(false);
+
+    // 1st Trade click by active player (20s remaining) -> +60s = 80s remaining
+    const ext1 = mgr.extendTradeTime(room.code, 'u1', 35_000);
+    expect(ext1.error).toBeUndefined();
+    expect(ext1.extended).toBe(true);
+    expect(ext1.room?.tradeTimeExtended).toBe(true);
+    expect(ext1.room?.turnDeadline).toBe(initialDeadline + TRADE_TIME_EXTENSION_MS);
+
+    // 2nd Trade click in the same turn -> no-op, deadline unchanged
+    const ext2 = mgr.extendTradeTime(room.code, 'u1', 36_000);
+    expect(ext2.error).toBeUndefined();
+    expect(ext2.extended).toBe(false);
+    expect(ext2.room?.turnDeadline).toBe(initialDeadline + TRADE_TIME_EXTENSION_MS);
+
+    // End u1's turn -> next player (u2) gets fresh tradeTimeExtended = false
+    const gs = mgr.getRoomState(room.code)!.gameState!;
+    gs.phase = 'TURN_END';
+    const ended = mgr.submitAction(room.code, { type: 'END_TURN', playerId: 'u1' }, 40_000);
+    expect(ended.error).toBeUndefined();
+    expect(ended.room?.tradeTimeExtended).toBe(false);
+
+    // u2 can now use their own +60s extension
+    const extU2 = mgr.extendTradeTime(room.code, 'u2', 41_000);
+    expect(extU2.extended).toBe(true);
+    expect(extU2.room?.tradeTimeExtended).toBe(true);
   });
 });

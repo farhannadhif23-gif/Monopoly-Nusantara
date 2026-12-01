@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { BOARD_TILES, COLOR_GROUP_HEX, COLOR_GROUP_TILES, formatRupiah } from '@monopoli/shared';
-import { ArrowLeftRight, X } from 'lucide-react';
+import { ArrowLeftRight, Clock, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 const CASH_CHIPS = [100_000, 500_000, 1_000_000] as const;
 
 export function TradeModal() {
-  const { gameState, playType, profile, showTradeModal, setShowTradeModal, dispatchAction } = useGameStore();
+  const { gameState, playType, profile, room, showTradeModal, setShowTradeModal, dispatchAction } = useGameStore();
   const [targetId, setTargetId] = useState<string>('');
   const [offerCash, setOfferCash] = useState(0);
   const [requestCash, setRequestCash] = useState(0);
@@ -15,6 +15,20 @@ export function TradeModal() {
   const [offerJailCards, setOfferJailCards] = useState(0);
   const [requestJailCards, setRequestJailCards] = useState(0);
   const [counterMode, setCounterMode] = useState(false);
+  const [nowMs, setNowMs] = useState(Date.now());
+
+  useEffect(() => {
+    if (playType !== 'online' || !room?.turnDeadline) return;
+    if (!showTradeModal && gameState?.phase !== 'TRADE_PENDING') return;
+    setNowMs(Date.now());
+    const t = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(t);
+  }, [playType, room?.turnDeadline, showTradeModal, gameState?.phase]);
+
+  const turnSecondsLeft =
+    playType === 'online' && room?.turnDeadline
+      ? Math.max(0, Math.ceil((room.turnDeadline - nowMs) / 1000))
+      : null;
 
   const resetBuilder = () => {
     setOfferCash(0);
@@ -80,15 +94,31 @@ export function TradeModal() {
         className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
       >
         <div className="w-full max-w-md bg-[#132623] border border-amber-400/40 rounded-3xl p-5 space-y-4 shadow-2xl animate-pop-in">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-amber-300 font-display text-lg font-bold">
               <ArrowLeftRight className="w-5 h-5" /> Tawaran Trade
             </div>
-            {offer.counterCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-bold">
-                Counter #{offer.counterCount}
-              </span>
-            )}
+            <div className="flex items-center gap-1.5">
+              {turnSecondsLeft !== null && (
+                <span
+                  className={`px-2 py-0.5 rounded-full font-mono text-xs font-bold flex items-center gap-1 ${
+                    turnSecondsLeft <= 8
+                      ? 'bg-rose-500/25 text-rose-200'
+                      : turnSecondsLeft <= 15
+                        ? 'bg-amber-500/25 text-amber-200'
+                        : 'bg-sky-500/20 text-sky-200'
+                  }`}
+                >
+                  <Clock className="w-3 h-3" />
+                  {turnSecondsLeft}s
+                </span>
+              )}
+              {offer.counterCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-bold">
+                  Counter #{offer.counterCount}
+                </span>
+              )}
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 space-y-1">
@@ -233,21 +263,46 @@ export function TradeModal() {
       className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
       <div className="w-full max-w-lg max-h-[88vh] bg-[#132623] border border-amber-400/25 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in">
-        <div className="p-4 border-b border-white/10 flex items-center justify-between">
-          <h3 className="font-display text-lg font-bold text-amber-300">
-            {isCountering ? `Tawar Balik ke ${targetPlayer?.name ?? ''}` : 'Ajukan Trade'}
-          </h3>
-          <button
-            type="button"
-            aria-label="Tutup modal trade"
-            onClick={() => {
-              resetBuilder();
-              setShowTradeModal(false);
-            }}
-            className="p-2 rounded-xl bg-[#0C1917] hover:bg-[#19332F]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        <div className="p-4 border-b border-white/10 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="font-display text-lg font-bold text-amber-300 truncate">
+              {isCountering ? `Tawar Balik ke ${targetPlayer?.name ?? ''}` : 'Ajukan Trade'}
+            </h3>
+            {playType === 'online' && room && !isCountering && (
+              <div className="text-[11px] font-semibold text-sky-300/90 mt-0.5">
+                {room.tradeTimeExtended
+                  ? 'Bonus +1 menit giliran ini sudah aktif'
+                  : 'Bonus +1 menit tersedia (1× per giliran)'}
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {turnSecondsLeft !== null && (
+              <span
+                className={`px-2.5 py-1 rounded-xl font-mono text-xs font-bold flex items-center gap-1 border ${
+                  turnSecondsLeft <= 8
+                    ? 'bg-rose-500/25 border-rose-400/50 text-rose-200'
+                    : turnSecondsLeft <= 15
+                      ? 'bg-amber-500/25 border-amber-400/50 text-amber-200'
+                      : 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                {turnSecondsLeft}s
+              </span>
+            )}
+            <button
+              type="button"
+              aria-label="Tutup modal trade"
+              onClick={() => {
+                resetBuilder();
+                setShowTradeModal(false);
+              }}
+              className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-[#0C1917] hover:bg-[#19332F]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-4 overflow-y-auto space-y-4 text-xs">

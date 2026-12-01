@@ -150,6 +150,8 @@ export interface DebtState {
   addToFreeParking?: boolean;
   pendingMoveTotal?: number;
   pendingDebts?: DebtState[];
+  rentTileIndex?: number;
+  rentDetail?: string;
   amount: number;
   reason: string;
   returnPhase: TurnPhase;
@@ -209,7 +211,7 @@ export interface GameState {
 }
 
 export type GameAction =
-  | { type: 'ROLL_DICE'; playerId: string; forcedDice?: [number, number]; now?: number }
+  | { type: 'ROLL_DICE'; playerId: string; actionId?: string; forcedDice?: [number, number]; now?: number }
   | { type: 'BUY_PROPERTY'; playerId: string }
   | { type: 'DECLINE_PROPERTY'; playerId: string; now?: number }
   | { type: 'PLACE_BID'; playerId: string; amount: number; now?: number }
@@ -252,14 +254,21 @@ export type GameAction =
   | { type: 'END_TURN'; playerId: string };
 
 export type GameEvent =
-  | { type: 'DICE_ROLLED'; playerId: string; dice: [number, number]; isDouble: boolean }
+  | { type: 'DICE_ROLLED'; playerId: string; dice: [number, number]; isDouble: boolean; rollId?: string }
   | { type: 'PLAYER_MOVED'; playerId: string; from: number; to: number; passedStart: boolean; backward?: boolean }
   | { type: 'CASH_CHANGED'; playerId: string; delta: number; reason: string }
   | { type: 'PROPERTY_BOUGHT'; playerId: string; tileIndex: number; price: number }
   | { type: 'AUCTION_STARTED'; tileIndex: number }
   | { type: 'AUCTION_BID'; playerId: string; amount: number }
   | { type: 'AUCTION_ENDED'; tileIndex: number; winnerId: string | null; amount: number }
-  | { type: 'RENT_PAID'; fromPlayerId: string; toPlayerId: string; tileIndex: number; amount: number }
+  | { type: 'RENT_PAID'; fromPlayerId: string; toPlayerId: string; tileIndex: number; amount: number; detail?: string }
+  | {
+      type: 'RENT_WAIVED';
+      playerId: string;
+      ownerId: string;
+      tileIndex: number;
+      reason: 'mortgaged' | 'owner_in_jail';
+    }
   | { type: 'CARD_DRAWN'; playerId: string; card: CardDef }
   | { type: 'SENT_TO_JAIL'; playerId: string; reason: string }
   | { type: 'LEFT_JAIL'; playerId: string; method: 'fine' | 'card' | 'doubles' }
@@ -311,7 +320,15 @@ export interface RoomState {
   maxPlayers: number;
   players: RoomPlayer[];
   turnDeadline: number | null;
+  tradeTimeExtended: boolean;
   gameState: GameState | null;
+}
+
+export interface AtomicGameUpdate {
+  seq: number;
+  state: GameState;
+  events: GameEvent[];
+  room?: RoomState;
 }
 
 export const DEFAULT_HOUSE_RULES: HouseRules = {

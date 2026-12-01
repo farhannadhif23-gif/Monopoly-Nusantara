@@ -18,8 +18,10 @@ import { DiceRevealOverlay } from './components/DiceRevealOverlay';
 export default function App() {
   const screen = useGameStore((s) => s.screen);
   const playType = useGameStore((s) => s.playType);
+  const profile = useGameStore((s) => s.profile);
   const gameState = useGameStore((s) => s.gameState);
   const cameraMode = useGameStore((s) => s.cameraMode);
+  const cameraFocusTrigger = useGameStore((s) => s.cameraFocusTrigger);
   const timeOfDay = useGameStore((s) => s.timeOfDay);
   const rolling = useGameStore((s) => s.rolling);
   const diceReveal = useGameStore((s) => s.diceReveal);
@@ -29,21 +31,44 @@ export default function App() {
   const setAnimatingMove = useGameStore((s) => s.setAnimatingMove);
   const toast = useGameStore((s) => s.toast);
   const setToast = useGameStore((s) => s.setToast);
+  const infoToast = useGameStore((s) => s.infoToast);
+  const setInfoToast = useGameStore((s) => s.setInfoToast);
   const aiSpeed = useGameStore((s) => s.aiSpeed);
   const cashPopups = useGameStore((s) => s.cashPopups);
+  const queuedCashPopupsCount = useGameStore((s) => s.queuedCashPopups.length);
+  const activeRentNotice = useGameStore((s) => s.activeRentNotice);
+  const queuedRentNoticesCount = useGameStore((s) => s.queuedRentNotices.length);
+  const flushPostMoveFeedback = useGameStore((s) => s.flushPostMoveFeedback);
+  const dismissRentNotice = useGameStore((s) => s.dismissRentNotice);
   const inspectedTile = useGameStore((s) => s.inspectedTile);
   const setInspectedTile = useGameStore((s) => s.setInspectedTile);
+  const highlightedOwnerId = useGameStore((s) => s.highlightedOwnerId);
   const stepLocalAI = useGameStore((s) => s.stepLocalAI);
 
   const handleTileClick = useCallback((idx: number) => setInspectedTile(idx), [setInspectedTile]);
   const handleTokenMoveComplete = useCallback(() => setAnimatingMove(false), [setAnimatingMove]);
 
-  // Auto-dismiss global toast after 3.5s
+  // Auto-dismiss global error toast after 3.5s
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 3500);
     return () => window.clearTimeout(t);
   }, [toast, setToast]);
+
+  // Auto-dismiss positive info toast (e.g., +1 min trade extension) after 3.5s
+  useEffect(() => {
+    if (!infoToast) return;
+    const t = window.setTimeout(() => setInfoToast(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [infoToast, setInfoToast]);
+
+  // FR-04: Flush rent notifications and landing cash popups right after dice + token animations settle
+  useEffect(() => {
+    if (rolling || diceReveal || isAnimatingMove) return;
+    if (queuedCashPopupsCount > 0 || queuedRentNoticesCount > 0) {
+      flushPostMoveFeedback();
+    }
+  }, [rolling, diceReveal, isAnimatingMove, queuedCashPopupsCount, queuedRentNoticesCount, flushPostMoveFeedback]);
 
   // Relaxed, natural paced local AI loop: waits for dice + diceReveal + token hops to finish,
   // then pauses 1.8s (1x) or 0.85s (2x) so every move feels calm and readable.
@@ -71,6 +96,7 @@ export default function App() {
         st.rolling ||
         st.diceReveal ||
         st.isAnimatingMove ||
+        st.pendingRollActionId ||
         st.passAndPlayHandoff ||
         st.showManageModal ||
         st.showTradeModal ||
@@ -109,11 +135,24 @@ export default function App() {
     </button>
   ) : null;
 
+  const infoToastBanner = infoToast ? (
+    <button
+      type="button"
+      role="status"
+      aria-live="polite"
+      onClick={() => setInfoToast(null)}
+      className="fixed top-4 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] px-4 py-2.5 rounded-2xl bg-sky-950/95 border border-sky-400/70 text-sky-100 text-xs sm:text-sm font-bold shadow-2xl backdrop-blur-md cursor-pointer animate-pop-in focus:outline-none focus:ring-2 focus:ring-sky-300"
+    >
+      ⏱️ {infoToast}
+    </button>
+  ) : null;
+
   if (screen === 'home') {
     return (
       <>
         <HomeScreen />
         {toastBanner}
+        {infoToastBanner}
       </>
     );
   }
@@ -122,6 +161,7 @@ export default function App() {
       <>
         <LobbyScreen />
         {toastBanner}
+        {infoToastBanner}
       </>
     );
   }
@@ -130,6 +170,7 @@ export default function App() {
       <>
         <HomeScreen />
         {toastBanner}
+        {infoToastBanner}
       </>
     );
   }
@@ -143,16 +184,83 @@ export default function App() {
       <GameScene
         state={gameState}
         cameraMode={cameraMode}
+        cameraFocusTrigger={cameraFocusTrigger}
         timeOfDay={timeOfDay}
         rolling={rolling}
         diceReveal={diceReveal}
         isAnimatingMove={isAnimatingMove}
         speedMultiplier={speedMultiplier}
         inspectedTile={inspectedTile}
+        highlightedOwnerId={highlightedOwnerId}
         onTileClick={handleTileClick}
         onTokenMoveComplete={handleTokenMoveComplete}
       />
       <GameHUD />
+
+      {/* FR-04: Real-time Rent Notification Banner (synchronized after token landing) */}
+      {activeRentNotice && (() => {
+        const isReceiver = activeRentNotice.toPlayerId === profile.playerId;
+        const isPayer = activeRentNotice.fromPlayerId === profile.playerId;
+        const toneClass =
+          activeRentNotice.kind === 'waived'
+            ? 'bg-slate-900/95 border-slate-400/60 text-slate-100'
+            : isReceiver
+              ? 'bg-emerald-950/95 border-emerald-400/80 text-emerald-50'
+              : isPayer
+                ? 'bg-rose-950/95 border-rose-400/80 text-rose-50'
+                : 'bg-[#132623]/95 border-amber-400/70 text-amber-50';
+        const badgeClass =
+          activeRentNotice.kind === 'waived'
+            ? 'bg-slate-700/80 text-slate-200'
+            : isReceiver
+              ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50'
+              : isPayer
+                ? 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
+                : 'bg-amber-400/20 text-amber-200 border border-amber-400/40';
+
+        const headline =
+          activeRentNotice.kind === 'paid'
+            ? `${activeRentNotice.fromPlayerName} mendarat di ${activeRentNotice.tileName} milik ${activeRentNotice.toPlayerName} dan membayar sewa sebesar ${formatRupiah(activeRentNotice.amount)}.`
+            : activeRentNotice.kind === 'debt'
+              ? `${activeRentNotice.fromPlayerName} mendarat di ${activeRentNotice.tileName} milik ${activeRentNotice.toPlayerName} — tagihan sewa ${formatRupiah(activeRentNotice.amount)} (sedang melunasi utang).`
+              : `${activeRentNotice.fromPlayerName} mendarat di ${activeRentNotice.tileName} milik ${activeRentNotice.toPlayerName} — bebas sewa (${activeRentNotice.waivedReason === 'mortgaged' ? 'Sedang Digadai' : 'Pemilik di Penjara'}).`;
+
+        return (
+          <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--sat)+8.25rem)] sm:top-20 z-40 flex justify-center px-3">
+            <button
+              type="button"
+              role="status"
+              aria-live="polite"
+              onClick={dismissRentNotice}
+              className={`pointer-events-auto w-full max-w-lg px-4 py-3 rounded-2xl border-2 shadow-2xl backdrop-blur-md text-left animate-pop-in cursor-pointer ${toneClass}`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[11px] uppercase tracking-wider font-extrabold opacity-85">
+                  {activeRentNotice.kind === 'waived'
+                    ? 'Bebas Sewa Daerah'
+                    : isReceiver
+                      ? '💰 Pemasukan Sewa!'
+                      : isPayer
+                        ? '💸 Pembayaran Sewa'
+                        : '🏠 Transaksi Sewa'}
+                </span>
+                {activeRentNotice.amount > 0 && (
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-extrabold ${badgeClass}`}>
+                    {isReceiver ? '+' : isPayer ? '-' : ''}
+                    {formatRupiah(activeRentNotice.amount, true)}
+                  </span>
+                )}
+              </div>
+              <div className="text-sm font-bold leading-snug">{headline}</div>
+              {activeRentNotice.detail && (
+                <div className="text-xs opacity-80 mt-1">
+                  Tarif aktif: {activeRentNotice.detail} • Ketuk untuk menutup
+                </div>
+              )}
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Color Monopoly Celebration Banner */}
       {monopolyBanner && (
@@ -179,13 +287,13 @@ export default function App() {
       {/* Visual Dice Roll & Reveal Overlay (shows exact rolled dice BEFORE token moves) */}
       <DiceRevealOverlay />
 
-      {/* Floating Transaction Feedback (+Rp / -Rp) — right-aligned so it never overlaps CardModal */}
+      {/* Floating Transaction Feedback (+Rp / -Rp with reason) — synchronized after animations settle */}
       {cashPopups.length > 0 && (
-        <div className="pointer-events-none fixed top-[calc(var(--sat)+10rem)] sm:top-24 right-3 sm:right-5 z-40 flex flex-col items-end gap-1.5">
+        <div className="pointer-events-none fixed top-[calc(var(--sat)+11.5rem)] sm:top-24 right-3 sm:right-5 z-40 flex flex-col items-end gap-1.5 max-w-[82vw]">
           {cashPopups.map((p) => (
             <div
               key={p.id}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-xl backdrop-blur-md border animate-pop-in ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-xl backdrop-blur-md border animate-pop-in truncate max-w-full ${
                 p.delta > 0
                   ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-300'
                   : 'bg-rose-950/95 border-rose-400/60 text-rose-300'
@@ -193,6 +301,7 @@ export default function App() {
             >
               {p.playerName}: {p.delta > 0 ? '+' : ''}
               {formatRupiah(p.delta, true)}
+              {p.reason ? ` • ${p.reason}` : ''}
             </div>
           ))}
         </div>
@@ -207,6 +316,7 @@ export default function App() {
       {animationsSettled && <GameOverModal />}
       <ChatDrawer />
       {toastBanner}
+      {infoToastBanner}
     </div>
   );
 }

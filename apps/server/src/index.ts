@@ -63,9 +63,16 @@ const tickInterval = setInterval(() => {
         io.to(u.code).emit('room:closed');
         continue;
       }
-      if (u.events.length > 0) io.to(u.code).emit('game:events', u.events);
-      if (u.roomState.gameState) io.to(u.code).emit('game:state', u.roomState.gameState);
-      io.to(u.code).emit('room:updated', u.roomState);
+      if (u.roomState.gameState) {
+        io.to(u.code).emit('game:update', {
+          seq: u.seq,
+          state: u.roomState.gameState,
+          events: u.events,
+          room: u.roomState,
+        });
+      } else {
+        io.to(u.code).emit('room:updated', u.roomState);
+      }
     }
   } catch (err) {
     console.error('[server tick] unhandled error:', err);

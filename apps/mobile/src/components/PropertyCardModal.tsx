@@ -126,61 +126,86 @@ export function PropertyCardModal() {
       role="dialog"
       aria-modal="true"
       aria-label={`Detail petak ${tile.name}`}
-      className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={() => {
+        if (!isBuyDecision) setInspectedTile(null);
+      }}
+      className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full max-w-sm bg-[#132623] border border-amber-400/30 rounded-3xl overflow-hidden shadow-2xl animate-pop-in">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-md max-h-[86dvh] bg-[#132623] border-t sm:border border-amber-400/35 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl animate-pop-in flex flex-col"
+      >
+        {/* Mobile Drag Handle Indicator */}
+        <div className="sm:hidden flex justify-center pt-2 pb-1 bg-black/25" style={{ backgroundColor: headerColor }}>
+          <span className="w-11 h-1.5 rounded-full bg-white/45" />
+        </div>
+
         {/* Deed Header */}
-        <div className="p-4 text-center relative" style={{ backgroundColor: headerColor }}>
+        <div className="px-4 py-4 sm:p-5 text-center relative shrink-0" style={{ backgroundColor: headerColor }}>
           {isBuyDecision ? (
             <button
               type="button"
               onClick={() => setPeeking(true)}
               title="Intip Papan 3D"
-              className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/35 hover:bg-black/50 text-white text-[11px] font-semibold flex items-center gap-1"
+              className="absolute top-3 right-3 min-h-11 px-3.5 py-2 rounded-full bg-black/45 hover:bg-black/60 text-white text-sm font-bold flex items-center gap-1.5"
             >
-              <Eye className="w-3.5 h-3.5" /> Intip
+              <Eye className="w-4 h-4" /> Intip
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setInspectedTile(null)}
               aria-label="Tutup kartu properti"
-              className="absolute top-3 right-3 p-1.5 rounded-full bg-black/30 text-white"
+              className="absolute top-2.5 right-2.5 min-w-11 min-h-11 flex items-center justify-center rounded-full bg-black/40 hover:bg-black/60 text-white"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           )}
-          <div className="text-[11px] uppercase tracking-widest text-white/85 font-semibold">
+          <div className="text-xs sm:text-sm uppercase tracking-widest text-white/95 font-bold">
             {tile.region ?? tile.type.replace(/_/g, ' ')}
           </div>
-          <h3 className="font-display text-2xl font-bold text-white mt-0.5">{tile.name}</h3>
+          <h3 className="font-display text-2xl sm:text-3xl font-bold text-white mt-0.5 pr-10 pl-10">{tile.name}</h3>
         </div>
 
-        {/* Details */}
-        <div className="p-4 space-y-3 text-sm">
+        {/* Details — FR-05: Minimum 14px-16px readable typography on mobile */}
+        <div className="p-4 sm:p-5 pb-[calc(1.25rem+var(--sab))] space-y-3.5 text-sm sm:text-base overflow-y-auto flex-1">
           {tile.price && (
-            <div className="flex justify-between items-center py-1 border-b border-white/10">
-              <span className="text-slate-400">Harga Properti</span>
-              <span className="font-extrabold text-amber-300 text-base">{formatRupiah(tile.price, true)}</span>
+            <div className="flex justify-between items-center py-1.5 border-b border-white/10">
+              <span className="text-slate-200 font-medium">Harga Properti</span>
+              <span className="font-extrabold text-amber-300 text-lg">{formatRupiah(tile.price, true)}</span>
+            </div>
+          )}
+
+          {tile.price && !owner && (
+            <div className="flex justify-between items-center text-sm sm:text-base">
+              <span className="text-slate-300">Status Kepemilikan</span>
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-bold text-sm">
+                Bebas (Tersedia)
+              </span>
             </div>
           )}
 
           {owner && (
             <>
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-400">Pemilik</span>
-                <span className="font-bold flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: owner.color }} />
-                  {owner.name} {prop?.mortgaged ? '(Digadai)' : ''}
+              <div className="flex justify-between items-center text-sm sm:text-base gap-2">
+                <span className="text-slate-300">Pemilik</span>
+                <span className="font-bold flex items-center gap-2 text-white">
+                  <span
+                    className="w-3.5 h-3.5 rounded-sm border border-white/40 shrink-0"
+                    style={{ backgroundColor: owner.color }}
+                  />
+                  <span>
+                    {owner.name} {prop?.mortgaged ? '(Digadai)' : ''}
+                  </span>
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-xs">
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/40">
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold">Sewa Saat Ini</div>
-                  <div className="text-[11px] text-slate-300">{statusLabel}</div>
+                  <div className="text-xs uppercase tracking-wider text-emerald-300 font-extrabold">Sewa Saat Ini</div>
+                  <div className="text-sm text-slate-100 font-semibold">{statusLabel}</div>
                 </div>
-                <span className="font-display text-base font-extrabold text-emerald-300">
+                <span className="font-display text-lg sm:text-xl font-extrabold text-emerald-300 shrink-0">
                   {prop?.mortgaged || ownerPausedInJail
                     ? 'Rp 0'
                     : tile.type === 'utility'
@@ -192,50 +217,50 @@ export function PropertyCardModal() {
           )}
 
           {tile.rents && (
-            <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 space-y-1 text-xs">
+            <div className="bg-[#0C1917]/90 border border-white/15 rounded-2xl p-3.5 space-y-1.5 text-sm sm:text-base">
               <div
-                className={`flex justify-between px-2 py-0.5 rounded-lg ${
-                  activeRentTier === 0 ? 'bg-amber-400/20 text-amber-200 font-bold' : ''
+                className={`flex justify-between items-center px-2.5 py-1 rounded-xl ${
+                  activeRentTier === 0 ? 'bg-amber-400/25 text-amber-100 font-bold' : 'text-slate-100'
                 }`}
               >
-                <span className={activeRentTier === 0 ? 'text-amber-200' : 'text-slate-400'}>
-                  Sewa Dasar {hasMonopoly && activeRentTier === 0 ? '(Monopoli 2x)' : ''}
+                <span className={activeRentTier === 0 ? 'text-amber-100' : 'text-slate-300'}>
+                  Sewa Dasar {hasMonopoly && activeRentTier === 0 ? '(Monopoli 2×)' : ''}
                 </span>
-                <span className="font-semibold">
+                <span className="font-bold">
                   {formatRupiah(hasMonopoly ? tile.rents[0] * 2 : tile.rents[0], true)}
                 </span>
               </div>
               {(isQuickMode ? [1, 2, 3] : [1, 2, 3, 4]).map((h) => (
                 <div
                   key={h}
-                  className={`flex justify-between px-2 py-0.5 rounded-lg ${
-                    activeRentTier === h ? 'bg-emerald-500/25 text-emerald-200 font-bold' : ''
+                  className={`flex justify-between items-center px-2.5 py-1 rounded-xl ${
+                    activeRentTier === h ? 'bg-emerald-500/25 text-emerald-100 font-bold' : 'text-slate-100'
                   }`}
                 >
-                  <span className={activeRentTier === h ? 'text-emerald-200' : 'text-slate-400'}>
+                  <span className={activeRentTier === h ? 'text-emerald-100' : 'text-slate-300'}>
                     {h} Rumah
                   </span>
-                  <span className="font-semibold">{formatRupiah(tile.rents![h], true)}</span>
+                  <span className="font-bold">{formatRupiah(tile.rents![h], true)}</span>
                 </div>
               ))}
               <div
-                className={`flex justify-between px-2 py-0.5 rounded-lg ${
-                  activeRentTier === 5 ? 'bg-amber-400/25 text-amber-200 font-bold' : 'text-amber-300'
+                className={`flex justify-between items-center px-2.5 py-1 rounded-xl ${
+                  activeRentTier === 5 ? 'bg-amber-400/25 text-amber-100 font-bold' : 'text-amber-300'
                 }`}
               >
-                <span>Hotel {isQuickMode ? '(Upgrade dari 3 Rumah)' : '(Upgrade dari 4 Rumah)'}</span>
-                <span className="font-bold">{formatRupiah(tile.rents[5], true)}</span>
+                <span>Hotel {isQuickMode ? '(3 Rumah)' : '(4 Rumah)'}</span>
+                <span className="font-extrabold">{formatRupiah(tile.rents[5], true)}</span>
               </div>
               {tile.houseCost && (
-                <div className="flex justify-between pt-1.5 mt-1 border-t border-white/10 px-2">
-                  <span className="text-slate-400">Biaya Bangun Rumah</span>
-                  <span className="font-semibold">{formatRupiah(tile.houseCost, true)}</span>
+                <div className="flex justify-between items-center pt-2 mt-1.5 border-t border-white/15 px-2.5 text-sm">
+                  <span className="text-slate-300">Biaya Bangun Rumah</span>
+                  <span className="font-bold text-white">{formatRupiah(tile.houseCost, true)}</span>
                 </div>
               )}
               {tile.price && (
-                <div className="flex justify-between px-2 text-[11px] text-slate-400">
+                <div className="flex justify-between items-center px-2.5 text-sm text-slate-300">
                   <span>Nilai Gadai / Tebus</span>
-                  <span>
+                  <span className="font-semibold text-slate-100">
                     {formatRupiah(Math.floor(tile.price * 0.5), true)} / {formatRupiah(getUnmortgageCost(tile.price), true)}
                   </span>
                 </div>
@@ -244,21 +269,21 @@ export function PropertyCardModal() {
           )}
 
           {tile.type === 'transport' && (
-            <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 text-xs text-slate-300">
+            <div className="bg-[#0C1917]/90 border border-white/15 rounded-2xl p-3.5 text-sm sm:text-base text-slate-100 leading-relaxed">
               Sewa berdasarkan jumlah Transportasi dimiliki: <b>Rp 250 rb</b> (1), <b>Rp 500 rb</b> (2),{' '}
               <b>Rp 1 jt</b> (3), <b>Rp 2 jt</b> (4).
             </div>
           )}
 
           {tile.type === 'utility' && (
-            <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 text-xs text-slate-300">
-              Miliki 1 Utilitas: sewa <b>4x dadu</b> (×Rp 10 rb). Miliki 2 Utilitas: <b>10x dadu</b>.
+            <div className="bg-[#0C1917]/90 border border-white/15 rounded-2xl p-3.5 text-sm sm:text-base text-slate-100 leading-relaxed">
+              Miliki 1 Utilitas: sewa <b>4× dadu</b> (×Rp 10 rb). Miliki 2 Utilitas: <b>10× dadu</b>.
             </div>
           )}
 
           {/* Special Non-Ownable Tiles Info */}
           {tile.type === 'start' && (
-            <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 text-xs text-slate-200 space-y-1">
+            <div className="bg-[#0C1917]/90 border border-white/15 rounded-2xl p-3.5 text-sm sm:text-base text-slate-100 space-y-1.5 leading-relaxed">
               <div className="font-bold text-emerald-300">Titik Awal Nusantara</div>
               <p>
                 Setiap melewati MULAI terima <b>{formatRupiah(PASS_START_BONUS, true)}</b>.
@@ -270,7 +295,7 @@ export function PropertyCardModal() {
           )}
 
           {tile.type === 'jail' && (
-            <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 text-xs text-slate-200 space-y-1">
+            <div className="bg-[#0C1917]/90 border border-white/15 rounded-2xl p-3.5 text-sm sm:text-base text-slate-100 space-y-1.5 leading-relaxed">
               <div className="font-bold text-amber-300">Penjara / Cuma Lewat</div>
               <p>
                 Jika cuma mampir, aman tanpa denda. Jika ditahan, keluar dengan <b>dadu kembar</b>,{' '}
@@ -280,7 +305,7 @@ export function PropertyCardModal() {
           )}
 
           {tile.type === 'free_parking' && (
-            <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 text-xs text-slate-200 space-y-1.5">
+            <div className="bg-[#0C1917]/90 border border-white/15 rounded-2xl p-3.5 text-sm sm:text-base text-slate-100 space-y-1.5 leading-relaxed">
               <div className="font-bold text-sky-300">Parkir Bebas</div>
               {gameState.houseRules.freeParkingPot ? (
                 <p>
@@ -294,14 +319,14 @@ export function PropertyCardModal() {
           )}
 
           {tile.type === 'go_to_jail' && (
-            <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 text-xs text-slate-200 space-y-1">
+            <div className="bg-[#0C1917]/90 border border-white/15 rounded-2xl p-3.5 text-sm sm:text-base text-slate-100 space-y-1.5 leading-relaxed">
               <div className="font-bold text-rose-300">Masuk Penjara</div>
               <p>Pemain yang mendarat di sini langsung dipindahkan ke Penjara tanpa melewati MULAI.</p>
             </div>
           )}
 
           {tile.type === 'tax' && (
-            <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 text-xs text-slate-200 space-y-1">
+            <div className="bg-[#0C1917]/90 border border-white/15 rounded-2xl p-3.5 text-sm sm:text-base text-slate-100 space-y-1.5 leading-relaxed">
               <div className="font-bold text-rose-300">{tile.name}</div>
               <p>
                 Wajib membayar pajak sebesar <b>{formatRupiah(tile.taxAmount ?? 1_000_000, true)}</b>
@@ -311,7 +336,7 @@ export function PropertyCardModal() {
           )}
 
           {(tile.type === 'dana_umum' || tile.type === 'kesempatan') && (
-            <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3 text-xs text-slate-200 space-y-1">
+            <div className="bg-[#0C1917]/90 border border-white/15 rounded-2xl p-3.5 text-sm sm:text-base text-slate-100 space-y-1.5 leading-relaxed">
               <div className="font-bold text-amber-300">
                 {tile.type === 'dana_umum' ? 'Kartu Dana Umum' : 'Kartu Kesempatan'}
               </div>
@@ -324,13 +349,13 @@ export function PropertyCardModal() {
             </div>
           )}
 
-          {/* Action Buttons */}
+          {/* Action Buttons (44px+ touch targets) */}
           {isBuyDecision ? (
             <div className="grid grid-cols-2 gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => dispatchAction({ type: 'DECLINE_PROPERTY', playerId: currentPlayer.id })}
-                className="py-3 rounded-2xl bg-[#0C1917] hover:bg-[#19332F] border border-white/15 font-bold text-xs text-slate-200"
+                className="min-h-12 py-3 rounded-2xl bg-[#0C1917] hover:bg-[#19332F] border border-white/15 font-bold text-sm text-slate-100"
               >
                 {gameState.houseRules.noAuction ? 'Lewati' : 'Lelang Properti'}
               </button>
@@ -338,7 +363,7 @@ export function PropertyCardModal() {
                 type="button"
                 disabled={!canAfford}
                 onClick={() => dispatchAction({ type: 'BUY_PROPERTY', playerId: currentPlayer.id })}
-                className="py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 font-bold text-xs text-white shadow-lg"
+                className="min-h-12 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 font-bold text-sm text-white shadow-lg"
               >
                 {canAfford ? `Beli ${formatRupiah(tile.price ?? 0, true)}` : 'Saldo Kurang'}
               </button>
@@ -347,7 +372,7 @@ export function PropertyCardModal() {
             <button
               type="button"
               onClick={() => setInspectedTile(null)}
-              className="w-full py-2.5 rounded-2xl bg-[#0C1917] hover:bg-[#19332F] border border-white/15 font-bold text-xs"
+              className="w-full min-h-12 py-3 rounded-2xl bg-[#0C1917] hover:bg-[#19332F] border border-white/20 font-bold text-sm sm:text-base text-white"
             >
               Tutup
             </button>

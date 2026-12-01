@@ -4,6 +4,7 @@ import {
   PLAYER_COLORS,
   RECONNECT_GRACE_MS,
   TOKEN_DEFS,
+  TRADE_TIME_EXTENSION_MS,
   TURN_TIMEOUT_MS,
   applyAction,
   createInitialGameState,
@@ -23,6 +24,7 @@ const FINISHED_ROOM_TTL_MS = 5 * 60_000;
 const MAX_PLAYER_NAME_LEN = 24;
 const AI_STEP_DELAY_MS = 2_200;
 const AI_POST_ROLL_DELAY_MS = 4_200;
+const MAX_PROCESSED_ACTION_IDS = 100;
 
 const VALID_TOKEN_IDS = new Set<string>(TOKEN_DEFS.map((t) => t.id));
 const VALID_MODES = new Set<string>(['classic', 'quick']);
@@ -32,6 +34,9 @@ interface InternalRoom {
   state: RoomState;
   disconnectedAt: Map<string, number>;
   sessionTokens: Map<string, string>;
+  processedActionIds: Set<string>;
+  stateSeq: number;
+  savedTurnRemainingMs: number | null;
   nextAIStepAt: number;
   finishedAt: number | null;
 }
@@ -54,6 +59,7 @@ export interface PublicRoomSummary {
 
 export interface TickOutput {
   code: string;
+  seq: number;
   events: GameEvent[];
   roomState: RoomState;
   closed?: boolean;
@@ -123,6 +129,11 @@ export class RoomManager {
     return this.rooms.get(code.toUpperCase())?.sessionTokens.get(playerId) ?? null;
   }
 
+  getStateSeq(code: string): number {
+    if (typeof code !== 'string') return 0;
+    return this.rooms.get(code.toUpperCase())?.stateSeq ?? 0;
+  }
+
   listPublicRooms(): PublicRoomSummary[] {
     const out: PublicRoomSummary[] = [];
     for (const internal of this.rooms.values()) {
@@ -170,6 +181,7 @@ export class RoomManager {
         },
       ],
       turnDeadline: null,
+      tradeTimeExtended: false,
       gameState: null,
     };
 
@@ -180,6 +192,9 @@ export class RoomManager {
       state: roomState,
       disconnectedAt: new Map(),
       sessionTokens,
+      processedActionIds: new Set(),
+      stateSeq: 0,
+      savedTurnRemainingMs: null,
       nextAIStepAt: 0,
       finishedAt: null,
     });
@@ -449,41 +464,123 @@ export class RoomManager {
     });
     room.status = 'playing';
     room.turnDeadline = now + TURN_TIMEOUT_MS;
+    room.tradeTimeExtended = false;
+    internal.processedActionIds.clear();
+    internal.stateSeq = 1;
+    internal.savedTurnRemainingMs = null;
     return { room };
+  }
+
+  extendTradeTime(
+    code: string,
+    playerId: string,
+    now = Date.now(),
+  ): { room?: RoomState; extended: boolean; playerName?: string; seq?: number; error?: string } {
+    if (typeof code !== 'string') return { extended: false, error: 'Permainan tidak aktif.' };
+    const internal = this.rooms.get(code.toUpperCase());
+    if (!internal || internal.state.status !== 'playing' || !internal.state.gameState) {
+      return { extended: false, error: 'Permainan tidak aktif.' };
+    }
+
+    const room = internal.state;
+    const gs = room.gameState!;
+    const currentPlayer = gs.players[gs.currentPlayerIndex];
+    if (!currentPlayer || currentPlayer.id !== playerId) {
+      return { extended: false, error: 'Hanya pemain aktif yang bisa menambah waktu trade.' };
+    }
+    if (gs.phase !== 'WAITING_ROLL' && gs.phase !== 'TURN_END') {
+      return { extended: false, error: 'Tambahan waktu trade hanya berlaku sebelum lempar dadu atau di akhir giliran.' };
+    }
+    if (room.turnDeadline === null) {
+      return { extended: false, error: 'Timer giliran tidak aktif.' };
+    }
+    if (room.tradeTimeExtended) {
+      return { room, extended: false, playerName: currentPlayer.name, seq: internal.stateSeq };
+    }
+
+    room.turnDeadline = Math.max(room.turnDeadline, now) + TRADE_TIME_EXTENSION_MS;
+    room.tradeTimeExtended = true;
+    internal.stateSeq += 1;
+    return { room, extended: true, playerName: currentPlayer.name, seq: internal.stateSeq };
   }
 
   submitAction(
     code: string,
     action: GameAction,
     now = Date.now(),
-  ): { room?: RoomState; result?: ActionResult; error?: string } {
+  ): { room?: RoomState; result?: ActionResult; deduplicated?: boolean; seq?: number; error?: string } {
     if (typeof code !== 'string') return { error: 'Permainan tidak aktif.' };
     const internal = this.rooms.get(code.toUpperCase());
     if (!internal || !internal.state.gameState) return { error: 'Permainan tidak aktif.' };
 
+    const actionId = action.type === 'ROLL_DICE' ? action.actionId?.trim() : undefined;
+    if (actionId && internal.processedActionIds.has(actionId)) {
+      return {
+        room: internal.state,
+        result: { state: internal.state.gameState, events: [] },
+        deduplicated: true,
+        seq: internal.stateSeq,
+      };
+    }
+
+    const prevGs = internal.state.gameState;
+    const prevTurnNumber = prevGs.turnNumber;
+    const prevPlayerIndex = prevGs.currentPlayerIndex;
+    const prevPhase = prevGs.phase;
+    const prevDeadline = internal.state.turnDeadline;
+
     const enriched = enrichActionWithNow(action, now);
-    const result = applyAction(internal.state.gameState, enriched);
+    const result = applyAction(prevGs, enriched);
     if (result.error) {
       return { error: result.error, result };
     }
 
+    if (actionId) {
+      internal.processedActionIds.add(actionId);
+      if (internal.processedActionIds.size > MAX_PROCESSED_ACTION_IDS) {
+        const oldest = internal.processedActionIds.values().next().value;
+        if (oldest !== undefined) internal.processedActionIds.delete(oldest);
+      }
+    }
+
     internal.state.gameState = result.state;
+    const turnChanged =
+      result.state.turnNumber !== prevTurnNumber || result.state.currentPlayerIndex !== prevPlayerIndex;
+
+    if (turnChanged) {
+      internal.state.tradeTimeExtended = false;
+      internal.savedTurnRemainingMs = null;
+    }
+
     if (action.type === 'ROLL_DICE') {
       internal.nextAIStepAt = Math.max(internal.nextAIStepAt, now + AI_POST_ROLL_DELAY_MS);
     }
+
     if (result.state.phase === 'GAME_OVER') {
       internal.state.status = 'finished';
       internal.state.turnDeadline = null;
+      internal.savedTurnRemainingMs = null;
       internal.finishedAt = now;
     } else if (result.state.phase === 'AUCTION' && result.state.auction) {
       internal.state.turnDeadline = result.state.auction.expiresAt;
     } else if (result.state.phase === 'TRADE_PENDING' && result.state.activeTrade) {
+      if (prevPhase !== 'TRADE_PENDING' && prevDeadline !== null) {
+        internal.savedTurnRemainingMs = Math.max(0, prevDeadline - now);
+      }
       internal.state.turnDeadline = result.state.activeTrade.expiresAt;
+    } else if (prevPhase === 'TRADE_PENDING' && !turnChanged) {
+      const restoredMs = internal.savedTurnRemainingMs ?? TURN_TIMEOUT_MS;
+      internal.savedTurnRemainingMs = null;
+      internal.state.turnDeadline = now + Math.max(15_000, restoredMs);
+    } else if (!turnChanged && prevDeadline !== null && prevDeadline > now + TURN_TIMEOUT_MS) {
+      // Preserve remaining +60s trade extension during the same turn
+      internal.state.turnDeadline = prevDeadline;
     } else {
       internal.state.turnDeadline = now + TURN_TIMEOUT_MS;
     }
 
-    return { room: internal.state, result };
+    internal.stateSeq += 1;
+    return { room: internal.state, result, seq: internal.stateSeq };
   }
 
   tickTimers(now = Date.now()): TickOutput[] {
@@ -501,7 +598,7 @@ export class RoomManager {
             (allHumansGone && internal.finishedAt !== null && now - internal.finishedAt >= 30_000)
           ) {
             this.rooms.delete(code);
-            outputs.push({ code, events: [], roomState: room, closed: true });
+            outputs.push({ code, seq: ++internal.stateSeq, events: [], roomState: room, closed: true });
           }
           continue;
         }
@@ -521,14 +618,14 @@ export class RoomManager {
             const remainingHumans = room.players.filter((p) => !p.isAI);
             if (remainingHumans.length === 0) {
               this.rooms.delete(code);
-              outputs.push({ code, events: [], roomState: room, closed: true });
+              outputs.push({ code, seq: ++internal.stateSeq, events: [], roomState: room, closed: true });
               continue;
             }
             if (!room.players.some((p) => p.isHost)) {
               const nextHost = remainingHumans.find((p) => p.connected) ?? remainingHumans[0];
               nextHost.isHost = true;
             }
-            outputs.push({ code, events: [], roomState: room });
+            outputs.push({ code, seq: ++internal.stateSeq, events: [], roomState: room });
           }
           continue;
         }
@@ -564,7 +661,7 @@ export class RoomManager {
           const remainingHumans = room.players.filter((p) => !p.isAI);
           if (remainingHumans.length === 0) {
             this.rooms.delete(code);
-            outputs.push({ code, events: roomEvents, roomState: room, closed: true });
+            outputs.push({ code, seq: ++internal.stateSeq, events: roomEvents, roomState: room, closed: true });
             continue;
           }
           if (!room.players.some((p) => p.isHost)) {
@@ -619,7 +716,8 @@ export class RoomManager {
         }
 
         if (stateChanged || roomEvents.length > 0) {
-          outputs.push({ code, events: roomEvents, roomState: room });
+          if (roomEvents.length === 0) internal.stateSeq += 1;
+          outputs.push({ code, seq: internal.stateSeq, events: roomEvents, roomState: room });
         }
       } catch (err) {
         console.error(`[RoomManager.tickTimers] error in room ${code}:`, err);

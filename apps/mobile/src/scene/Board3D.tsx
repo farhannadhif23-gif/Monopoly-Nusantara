@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   BOARD_TILES,
@@ -7,10 +7,116 @@ import {
   formatRupiah,
   ownsFullColorGroup,
   type GameState,
+  type PlayerState,
   type TileDef,
 } from '@monopoli/shared';
 import type { TimeOfDay } from '../store/gameStore';
 import { BOARD_SPAN, HALF_BOARD, JAIL_CELL_OFFSET, TILE_TRANSFORMS } from './boardLayout';
+
+const SHORT_TILE_LABELS: Record<number, string> = {
+  4: 'Pajak PPh',
+  5: 'St. Gambir',
+  12: 'PLN Listrik',
+  15: 'Pel. Priok',
+  25: 'Bandara Soetta',
+  28: 'PDAM Air',
+  35: 'St. Whoosh',
+  38: 'Pajak Mewah',
+};
+
+function getPlayerBadgeInitials(player: PlayerState, allPlayers: PlayerState[]): string {
+  const clean = player.name.replace(/[^a-zA-Z0-9\s]/g, '').trim();
+  const words = clean.split(/\s+/).filter(Boolean);
+  let base = '';
+  if (words.length >= 2) {
+    base = (words[0][0] + words[1][0]).toUpperCase();
+  } else if (clean.length >= 2) {
+    base = clean.slice(0, 2).toUpperCase();
+  } else {
+    base = (clean || 'P').toUpperCase();
+  }
+  // Ensure distinct badge if two players share the exact same 2-letter base
+  const idx = allPlayers.findIndex((p) => p.id === player.id);
+  const dupBefore = allPlayers.slice(0, idx).some((p) => {
+    const c = p.name.replace(/[^a-zA-Z0-9\s]/g, '').trim();
+    const ws = c.split(/\s+/).filter(Boolean);
+    const b = ws.length >= 2 ? (ws[0][0] + ws[1][0]).toUpperCase() : c.slice(0, 2).toUpperCase();
+    return b === base;
+  });
+  return dupBefore ? `${base[0]}${idx + 1}` : base;
+}
+
+function createOwnerBadgeTexture(initials: string, color: string, maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 192;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Outer dark contrast halo
+  ctx.fillStyle = '#0F172A';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 90, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp white ring
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 80, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Owner identity color disc
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 68, 0, Math.PI * 2);
+  ctx.fill();
+
+  // High-contrast bold initials with subtle dark stroke
+  ctx.font = '900 68px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.strokeText(initials, cx, cy + 3);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(initials, cx, cy + 3);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createMortgageStampTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const w = 256;
+  const h = 96;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = 'rgba(153, 27, 27, 0.92)';
+  ctx.beginPath();
+  ctx.roundRect(6, 6, w - 12, h - 12, 18);
+  ctx.fill();
+  ctx.strokeStyle = '#FECACA';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 44px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('GADAI', w / 2, h / 2 + 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 function drawTileIcon(ctx: CanvasRenderingContext2D, tile: TileDef, w: number, h: number, isCorner: boolean) {
   const cx = w / 2;
@@ -200,7 +306,7 @@ function drawTileIcon(ctx: CanvasRenderingContext2D, tile: TileDef, w: number, h
   }
 }
 
-function createTileTexture(tile: TileDef): THREE.CanvasTexture {
+function createTileTexture(tile: TileDef, maxAnisotropy: number): THREE.CanvasTexture {
   const isCorner = tile.index % 10 === 0;
   const w = isCorner ? 512 : 384;
   const h = isCorner ? 512 : 576;
@@ -225,8 +331,6 @@ function createTileTexture(tile: TileDef): THREE.CanvasTexture {
     ctx.lineWidth = 10;
     ctx.strokeRect(5, 5, w - 10, h - 10);
 
-    // Top-right Jail Cell quadrant aligned to JAIL_CELL_OFFSET (+0.27, -0.27) on 1.605 plane:
-    // u_center = 0.5 + 0.27/1.605 = 0.668, v_center = 0.5 - 0.27/1.605 = 0.332
     const cellX = Math.round(w * 0.38);
     const cellY = Math.round(h * 0.04);
     const cellW = Math.round(w * 0.58);
@@ -254,85 +358,53 @@ function createTileTexture(tile: TileDef): THREE.CanvasTexture {
     }
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '900 40px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('PENJARA', cellX + cellW / 2, cellY + cellH - 36);
 
     // "CUMA LEWAT" bottom text
     ctx.fillStyle = '#0F172A';
-    ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('CUMA LEWAT', w * 0.54, h - 78);
+    ctx.font = '900 40px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('CUMA LEWAT', w * 0.54, h - 76);
 
     // Vertical "MAMPIR" on left strip
     ctx.save();
     ctx.translate(92, h * 0.34);
     ctx.rotate(-Math.PI / 2);
-    ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '900 38px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('MAMPIR', 0, 0);
     ctx.restore();
 
     const tex = new THREE.CanvasTexture(canvas);
-    tex.anisotropy = 8;
+    tex.anisotropy = Math.min(8, maxAnisotropy);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
-  // Warm parchment-ivory card background
+  // High-contrast warm ivory card background for mobile readability
   ctx.fillStyle = isCorner ? '#FEF3C7' : '#FFFDF7';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle inner parchment frame
-  ctx.strokeStyle = '#E2E8F0';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(16, 16, w - 32, h - 32);
-
   // Crisp outer card border
-  ctx.strokeStyle = '#1E293B';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, w - 10, h - 10);
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(6, 6, w - 12, h - 12);
 
   if (tile.group) {
-    const barH = 116;
+    const barH = 124;
     ctx.fillStyle = COLOR_GROUP_HEX[tile.group];
-    ctx.fillRect(10, 10, w - 20, barH);
+    ctx.fillRect(12, 12, w - 24, barH);
     // Subtle top highlight sheen on color band
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(10, 10, w - 20, 26);
+    ctx.fillRect(12, 12, w - 24, 24);
 
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.moveTo(10, 10 + barH);
-    ctx.lineTo(w - 10, 10 + barH);
+    ctx.moveTo(12, 12 + barH);
+    ctx.lineTo(w - 12, 12 + barH);
     ctx.stroke();
-
-    // Fine Nusantara gold rule beneath color band
-    ctx.strokeStyle = 'rgba(217, 119, 6, 0.55)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(18, 10 + barH + 8);
-    ctx.lineTo(w - 18, 10 + barH + 8);
-    ctx.stroke();
-
-    // Subtle Nusantara Kawung / Diamond Watermark Emblem on Property Card
-    ctx.save();
-    ctx.translate(w / 2, 355);
-    ctx.globalAlpha = 0.13;
-    ctx.fillStyle = COLOR_GROUP_HEX[tile.group];
-    ctx.beginPath();
-    ctx.moveTo(0, -42);
-    ctx.lineTo(42, 0);
-    ctx.lineTo(0, 42);
-    ctx.lineTo(-42, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = COLOR_GROUP_HEX[tile.group];
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 52, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
   } else if (isCorner) {
     const cornerAccent: Record<number, string> = {
       0: '#16A34A',
@@ -340,80 +412,87 @@ function createTileTexture(tile: TileDef): THREE.CanvasTexture {
       30: '#DC2626',
     };
     ctx.fillStyle = cornerAccent[tile.index] ?? '#475569';
-    ctx.fillRect(10, 10, w - 20, 86);
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = 6;
+    ctx.fillRect(12, 12, w - 24, 88);
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.moveTo(10, 96);
-    ctx.lineTo(w - 10, 96);
+    ctx.moveTo(12, 100);
+    ctx.lineTo(w - 12, 100);
     ctx.stroke();
   }
 
   drawTileIcon(ctx, tile, w, h, isCorner);
 
-  // Tile Name (wrapped cleanly, scaled for long names)
-  const isLongName = tile.name.length > 16;
+  // FR-05: Large, bold, high-contrast Tile Name optimized for mobile 3D viewing (max 2 lines)
+  const displayName = SHORT_TILE_LABELS[tile.index] ?? tile.name;
+  const maxTextWidth = w - 38;
+  let fontSize = isCorner ? 52 : tile.group ? 54 : 46;
+  if (displayName.length > 12 && !isCorner) fontSize = tile.group ? 46 : 42;
+
   ctx.fillStyle = '#0F172A';
-  ctx.font = isCorner
-    ? '800 44px "Plus Jakarta Sans", sans-serif'
-    : isLongName
-      ? '800 33px "Plus Jakarta Sans", sans-serif'
-      : '800 40px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  const words = tile.name.split(' ');
-  const lines: string[] = [];
-  let line = '';
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > w - 44 && line) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = test;
+  const wrapLines = (size: number): string[] => {
+    ctx.font = `900 ${size}px "Plus Jakarta Sans", sans-serif`;
+    const words = displayName.split(' ');
+    const out: string[] = [];
+    let current = '';
+    for (const word of words) {
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width > maxTextWidth && current) {
+        out.push(current);
+        current = word;
+      } else {
+        current = test;
+      }
     }
-  }
-  if (line) lines.push(line);
+    if (current) out.push(current);
+    return out;
+  };
 
-  const lineStep = isLongName ? 40 : 48;
-  const startY = tile.group ? 196 : isCorner ? h - 122 : 344;
-  lines.slice(0, 3).forEach((ln, idx) => {
+  let lines = wrapLines(fontSize);
+  while (
+    (lines.length > 2 || lines.some((ln) => ctx.measureText(ln).width > maxTextWidth)) &&
+    fontSize > 32
+  ) {
+    fontSize -= 3;
+    lines = wrapLines(fontSize);
+  }
+  ctx.font = `900 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+
+  const lineStep = Math.round(fontSize * 1.16);
+  const blockCenterY = tile.group ? 276 : isCorner ? h - 134 : 346;
+  const startY = blockCenterY - ((Math.min(lines.length, 2) - 1) * lineStep) / 2;
+  lines.slice(0, 2).forEach((ln, idx) => {
     ctx.fillText(ln, w / 2, startY + idx * lineStep);
   });
 
-  // Region subtitle for properties
-  if (tile.group && tile.region) {
-    ctx.fillStyle = '#475569';
-    ctx.font = '700 23px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(tile.region, w / 2, h - 112);
-  }
-
-  // Price or Tax label pill badge
+  // High-contrast oversized Price or Tax label pill badge (WCAG AA >= 4.5:1)
   if (tile.price || tile.taxAmount || tile.index === 0) {
     const label = tile.price
       ? formatRupiah(tile.price, true)
       : tile.taxAmount
         ? formatRupiah(tile.taxAmount, true)
         : '+Rp 2 jt';
-    const pillBg = tile.taxAmount ? '#DC2626' : tile.index === 0 ? '#15803D' : '#0C1917';
-    const pillText = tile.taxAmount || tile.index === 0 ? '#FFFFFF' : '#FDE68A';
-    const pillW = isCorner ? 236 : 246;
-    const pillH = 56;
-    const pillY = h - 82;
+    const pillBg = tile.taxAmount ? '#B91C1C' : tile.index === 0 ? '#15803D' : '#0F172A';
+    const pillText = tile.taxAmount || tile.index === 0 ? '#FFFFFF' : '#FEF08A';
+    const pillW = isCorner ? 274 : 292;
+    const pillH = 72;
+    const pillY = h - 98;
 
     ctx.fillStyle = pillBg;
     ctx.beginPath();
-    ctx.roundRect((w - pillW) / 2, pillY, pillW, pillH, 16);
+    ctx.roundRect((w - pillW) / 2, pillY, pillW, pillH, 18);
     ctx.fill();
 
     ctx.fillStyle = pillText;
-    ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(label, w / 2, pillY + pillH / 2 + 1);
+    ctx.font = '900 42px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(label, w / 2, pillY + pillH / 2 + 2);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 8;
+  tex.anisotropy = Math.min(8, maxAnisotropy);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -663,12 +742,27 @@ function TileBeaconFrame({
 interface Board3DProps {
   state: GameState;
   inspectedTile: number | null;
+  highlightedOwnerId: string | null;
   timeOfDay: TimeOfDay;
   onTileClick: (tileIndex: number) => void;
 }
 
-export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3DProps) {
-  const textures = useMemo(() => BOARD_TILES.map((t) => createTileTexture(t)), []);
+export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, onTileClick }: Board3DProps) {
+  const gl = useThree((s) => s.gl);
+  const maxAnisotropy = useMemo(() => gl.capabilities.getMaxAnisotropy(), [gl]);
+  const textures = useMemo(() => BOARD_TILES.map((t) => createTileTexture(t, maxAnisotropy)), [maxAnisotropy]);
+  const mortgageStampTex = useMemo(() => createMortgageStampTexture(maxAnisotropy), [maxAnisotropy]);
+
+  const ownerBadgeSignature = state.players.map((p) => `${p.id}:${p.name}:${p.color}`).join('|');
+  const ownerBadgeTextures = useMemo(() => {
+    const map = new Map<string, THREE.CanvasTexture>();
+    for (const p of state.players) {
+      const initials = getPlayerBadgeInitials(p, state.players);
+      map.set(p.id, createOwnerBadgeTexture(initials, p.color, maxAnisotropy));
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownerBadgeSignature, maxAnisotropy]);
 
   useEffect(() => {
     textures.forEach((tex) => {
@@ -678,6 +772,22 @@ export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3
       textures.forEach((tex) => tex.dispose());
     };
   }, [textures]);
+
+  useEffect(() => {
+    mortgageStampTex.needsUpdate = true;
+    return () => {
+      mortgageStampTex.dispose();
+    };
+  }, [mortgageStampTex]);
+
+  useEffect(() => {
+    ownerBadgeTextures.forEach((tex) => {
+      tex.needsUpdate = true;
+    });
+    return () => {
+      ownerBadgeTextures.forEach((tex) => tex.dispose());
+    };
+  }, [ownerBadgeTextures]);
 
   const activePlayerTile = state.players[state.currentPlayerIndex]?.position ?? null;
   const anyInJail = state.players.some((p) => !p.bankrupt && p.inJail);
@@ -733,7 +843,20 @@ export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3
         const owner = prop?.ownerId ? state.players.find((p) => p.id === prop.ownerId) : null;
         const isMonopoly = Boolean(owner && tile.group && ownsFullColorGroup(state, owner.id, tile.group));
         const isPending = state.pendingTileIndex === idx || state.auction?.tileIndex === idx;
-        const isHighlighted = isPending || inspectedTile === idx || activePlayerTile === idx;
+        const isOwnerHighlighted = Boolean(highlightedOwnerId && owner?.id === highlightedOwnerId);
+        const isDimmedByFilter = Boolean(highlightedOwnerId && !isOwnerHighlighted);
+        const isHighlighted = isPending || inspectedTile === idx || activePlayerTile === idx || isOwnerHighlighted;
+        const ownerBadgeTex = owner ? ownerBadgeTextures.get(owner.id) : undefined;
+        const tileTint = prop?.mortgaged
+          ? '#94A3B8'
+          : isDimmedByFilter
+            ? '#94A3B8'
+            : '#FFFFFF';
+        const beaconColor = isOwnerHighlighted && owner
+          ? owner.color
+          : isPending || inspectedTile === idx
+            ? '#FDE047'
+            : '#F59E0B';
 
         return (
           <group
@@ -750,9 +873,27 @@ export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3
             <mesh receiveShadow castShadow>
               <boxGeometry args={[tf.width - 0.025, 0.09, tf.depth - 0.025]} />
               <meshStandardMaterial
-                color={prop?.mortgaged ? '#94A3B8' : isPending || inspectedTile === idx ? '#FEF08A' : '#FFFFFF'}
-                emissive={isHighlighted ? '#F59E0B' : '#000000'}
-                emissiveIntensity={isPending || inspectedTile === idx ? 0.35 : activePlayerTile === idx ? 0.16 : 0}
+                color={
+                  prop?.mortgaged
+                    ? '#94A3B8'
+                    : isOwnerHighlighted && owner
+                      ? owner.color
+                      : isPending || inspectedTile === idx
+                        ? '#FEF08A'
+                        : isDimmedByFilter
+                          ? '#94A3B8'
+                          : '#FFFFFF'
+                }
+                emissive={isOwnerHighlighted && owner ? owner.color : isHighlighted ? '#F59E0B' : '#000000'}
+                emissiveIntensity={
+                  isOwnerHighlighted
+                    ? 0.55
+                    : isPending || inspectedTile === idx
+                      ? 0.35
+                      : activePlayerTile === idx
+                        ? 0.16
+                        : 0
+                }
                 roughness={0.55}
               />
             </mesh>
@@ -762,43 +903,100 @@ export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3
               <planeGeometry args={[tf.width - 0.045, tf.depth - 0.045]} />
               <meshStandardMaterial
                 map={textures[idx]}
-                color={prop?.mortgaged ? '#94A3B8' : '#FFFFFF'}
+                color={tileTint}
+                emissive={isNight ? '#FFFDF7' : '#000000'}
+                emissiveIntensity={isNight ? (isDimmedByFilter ? 0.04 : 0.14) : 0}
                 roughness={0.65}
               />
             </mesh>
 
-            {/* Pulsing Golden Beacon Frame on Active / Pending / Inspected Tile */}
+            {/* Mortgaged Stamp Overlay */}
+            {prop?.mortgaged && (
+              <mesh position={[0, 0.055, 0.04]} rotation={[-Math.PI / 2, 0, -0.18]}>
+                <planeGeometry args={[tf.width * 0.72, tf.width * 0.27]} />
+                <meshBasicMaterial map={mortgageStampTex} transparent depthWrite={false} />
+              </mesh>
+            )}
+
+            {/* Pulsing Beacon Frame on Active / Pending / Inspected / Filtered Owner Tile */}
             {isHighlighted && (
               <TileBeaconFrame
                 width={tf.width}
                 depth={tf.depth}
-                color={isPending || inspectedTile === idx ? '#FDE047' : '#F59E0B'}
-                strong={isPending || inspectedTile === idx}
+                color={beaconColor}
+                strong={isPending || inspectedTile === idx || isOwnerHighlighted}
               />
             )}
 
-            {/* Ownership Indicator Strip + Outer Corner Flagpost (never overlaps houses!) */}
+            {/* FR-02: Bold Ownership Ribbon, Colored Edge Rails, Corner Initials Medallion & Flagpost */}
             {owner && (
               <group>
-                <mesh position={[0, 0.065, tf.depth / 2 - 0.075]} castShadow>
-                  <boxGeometry args={[tf.width - 0.12, 0.045, 0.09]} />
+                {/* Thick Outer Owner Color Bar */}
+                <mesh position={[0, 0.068, tf.depth / 2 - 0.085]} castShadow>
+                  <boxGeometry args={[tf.width - 0.06, 0.055, 0.14]} />
                   <meshStandardMaterial
                     color={owner.color}
                     emissive={owner.color}
-                    emissiveIntensity={isMonopoly ? 0.45 : 0.22}
+                    emissiveIntensity={isOwnerHighlighted ? 0.85 : isMonopoly ? 0.52 : 0.3}
+                    roughness={0.32}
                   />
                 </mesh>
-                <group position={[tf.width / 2 - 0.13, 0.06, tf.depth / 2 - 0.17]}>
-                  <mesh position={[0, 0.11, 0]} castShadow>
-                    <cylinderGeometry args={[0.018, 0.022, 0.22, 8]} />
+
+                {/* Left & Right Colored Ownership Rim Rails for instant overview recognition */}
+                <mesh position={[-tf.width / 2 + 0.038, 0.058, 0.06]}>
+                  <boxGeometry args={[0.048, 0.032, tf.depth - 0.18]} />
+                  <meshStandardMaterial
+                    color={owner.color}
+                    emissive={owner.color}
+                    emissiveIntensity={isOwnerHighlighted ? 0.75 : 0.26}
+                  />
+                </mesh>
+                <mesh position={[tf.width / 2 - 0.038, 0.058, 0.06]}>
+                  <boxGeometry args={[0.048, 0.032, tf.depth - 0.18]} />
+                  <meshStandardMaterial
+                    color={owner.color}
+                    emissive={owner.color}
+                    emissiveIntensity={isOwnerHighlighted ? 0.75 : 0.26}
+                  />
+                </mesh>
+
+                {/* Monopoly Gold Accent Trim */}
+                {isMonopoly && (
+                  <mesh position={[0, 0.098, tf.depth / 2 - 0.085]}>
+                    <boxGeometry args={[tf.width - 0.08, 0.014, 0.045]} />
+                    <meshStandardMaterial
+                      color="#FACC15"
+                      emissive="#F59E0B"
+                      emissiveIntensity={0.55}
+                      metalness={0.75}
+                      roughness={0.2}
+                    />
+                  </mesh>
+                )}
+
+                {/* Cached Owner Initials Medallion Badge (Zero DOM overhead!) */}
+                {ownerBadgeTex && (
+                  <mesh
+                    position={[tf.width / 2 - 0.23, 0.056, tf.depth / 2 - 0.28]}
+                    rotation={[-Math.PI / 2, 0, 0]}
+                  >
+                    <planeGeometry args={[0.36, 0.36]} />
+                    <meshBasicMaterial map={ownerBadgeTex} transparent depthWrite={false} />
+                  </mesh>
+                )}
+
+                {/* Prominent Outer Corner Flagpost */}
+                <group position={[-tf.width / 2 + 0.14, 0.06, tf.depth / 2 - 0.17]}>
+                  <mesh position={[0, 0.13, 0]} castShadow>
+                    <cylinderGeometry args={[0.02, 0.025, 0.26, 8]} />
                     <meshStandardMaterial color="#F8FAFC" metalness={0.55} roughness={0.28} />
                   </mesh>
-                  <mesh position={[0, 0.24, 0]} castShadow>
-                    <sphereGeometry args={[isMonopoly ? 0.058 : 0.048, 10, 10]} />
+                  <mesh position={[0, 0.28, 0]} castShadow>
+                    <sphereGeometry args={[isMonopoly ? 0.075 : 0.064, 12, 12]} />
                     <meshStandardMaterial
                       color={isMonopoly ? '#FACC15' : owner.color}
                       emissive={owner.color}
-                      emissiveIntensity={0.55}
+                      emissiveIntensity={isOwnerHighlighted ? 1.0 : 0.6}
                     />
                   </mesh>
                 </group>

@@ -11,24 +11,28 @@ export type CameraMode = 'cinematic' | 'overview' | 'follow' | 'action';
 interface CameraRigProps {
   state: GameState;
   mode: CameraMode;
+  focusTrigger: number;
   rolling: boolean;
   diceReveal: boolean;
   isAnimatingMove: boolean;
 }
 
-export function CameraRig({ state, mode, rolling, diceReveal, isAnimatingMove }: CameraRigProps) {
+export function CameraRig({ state, mode, focusTrigger, rolling, diceReveal, isAnimatingMove }: CameraRigProps) {
   const { camera, size } = useThree();
   const controlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const desiredPos = useRef(new THREE.Vector3(0, 14, 13));
   const desiredTarget = useRef(new THREE.Vector3(0, 0, 0));
   const prevMode = useRef<CameraMode>(mode);
+  const prevFocusTrigger = useRef<number>(focusTrigger);
   const overviewSettling = useRef(false);
+  const focusSettling = useRef(false);
   const userDraggingRef = useRef(false);
 
   // Resume cinematic framing whenever a new dice roll starts
   useEffect(() => {
     if (rolling) {
       userDraggingRef.current = false;
+      focusSettling.current = false;
     }
   }, [rolling]);
 
@@ -43,13 +47,31 @@ export function CameraRig({ state, mode, rolling, diceReveal, isAnimatingMove }:
 
     if (prevMode.current !== mode) {
       overviewSettling.current = mode === 'overview';
+      focusSettling.current = false;
       userDraggingRef.current = false;
       prevMode.current = mode;
     }
 
+    if (prevFocusTrigger.current !== focusTrigger) {
+      prevFocusTrigger.current = focusTrigger;
+      focusSettling.current = true;
+      overviewSettling.current = false;
+      userDraggingRef.current = false;
+    }
+
     let shouldLerp = false;
 
-    if (mode === 'cinematic') {
+    if (focusSettling.current) {
+      shouldLerp = true;
+      const dist = isPortrait ? 6.6 : 5.2;
+      const len = Math.hypot(focusX, focusZ) || 1;
+      desiredPos.current.set(
+        focusX + (focusX / len) * dist * 0.72,
+        isPortrait ? 6.4 : 4.9,
+        focusZ + (focusZ / len) * dist * 0.72,
+      );
+      desiredTarget.current.set(focusX, 0.25, focusZ);
+    } else if (mode === 'cinematic') {
       if (!userDraggingRef.current) {
         shouldLerp = true;
         if (rolling || diceReveal) {
@@ -92,17 +114,20 @@ export function CameraRig({ state, mode, rolling, diceReveal, isAnimatingMove }:
     }
 
     if (shouldLerp) {
-      camera.position.lerp(desiredPos.current, Math.min(1, dt * 4.0));
+      camera.position.lerp(desiredPos.current, Math.min(1, dt * 4.5));
       if (controlsRef.current) {
-        controlsRef.current.target.lerp(desiredTarget.current, Math.min(1, dt * 5.0));
+        controlsRef.current.target.lerp(desiredTarget.current, Math.min(1, dt * 5.2));
         controlsRef.current.update();
       }
-      if (
-        overviewSettling.current &&
+      const arrived =
         camera.position.distanceTo(desiredPos.current) < 0.08 &&
-        (!controlsRef.current || controlsRef.current.target.distanceTo(desiredTarget.current) < 0.08)
-      ) {
+        (!controlsRef.current || controlsRef.current.target.distanceTo(desiredTarget.current) < 0.08);
+      if (overviewSettling.current && arrived) {
         overviewSettling.current = false;
+      }
+      if (focusSettling.current && arrived) {
+        focusSettling.current = false;
+        userDraggingRef.current = true;
       }
     }
   });
@@ -112,11 +137,12 @@ export function CameraRig({ state, mode, rolling, diceReveal, isAnimatingMove }:
       ref={controlsRef}
       onStart={() => {
         overviewSettling.current = false;
+        focusSettling.current = false;
         userDraggingRef.current = true;
       }}
       enableDamping
       dampingFactor={0.08}
-      minDistance={6}
+      minDistance={4.5}
       maxDistance={34}
       maxPolarAngle={Math.PI / 2.25}
       minPolarAngle={0.35}

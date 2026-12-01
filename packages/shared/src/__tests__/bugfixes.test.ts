@@ -338,4 +338,65 @@ describe('Engine bugfix regressions', () => {
     const declined = applyAction(rolled.state, { type: 'DECLINE_PROPERTY', playerId: 'p1', now: 0 });
     expect(declined.state.auction?.startedAt).toBe(0);
   });
+
+  it('emits RENT_PAID with detail when rent debt is settled via PAY_DEBT', () => {
+    const state = make3PlayerGame();
+    state.properties[1].ownerId = 'p2';
+    state.properties[3].ownerId = 'p2';
+    state.properties[3].houses = 5; // Padang hotel rent = 4_500_000
+    state.players[0].position = 0;
+    state.players[0].cash = 100_000;
+
+    const r1 = applyAction(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2], actionId: 'roll-1' });
+    expect(r1.state.phase).toBe('DEBT_RESOLUTION');
+    expect(r1.state.debt?.rentTileIndex).toBe(3);
+    expect(r1.state.debt?.rentDetail).toBe('Hotel');
+    const diceEv = r1.events.find((e) => e.type === 'DICE_ROLLED');
+    expect(diceEv && diceEv.type === 'DICE_ROLLED' ? diceEv.rollId : undefined).toBe('roll-1');
+
+    r1.state.players[0].cash = 5_000_000;
+    const r2 = applyAction(r1.state, { type: 'PAY_DEBT', playerId: 'p1' });
+    expect(r2.error).toBeUndefined();
+    const rentEv = r2.events.find((e) => e.type === 'RENT_PAID');
+    expect(rentEv).toEqual({
+      type: 'RENT_PAID',
+      fromPlayerId: 'p1',
+      toPlayerId: 'p2',
+      tileIndex: 3,
+      amount: 4_500_000,
+      detail: 'Hotel',
+    });
+  });
+
+  it('emits RENT_WAIVED for mortgaged property and owner-in-jail house rule', () => {
+    const state = make3PlayerGame();
+    state.houseRules.noRentInJail = true;
+    state.properties[3].ownerId = 'p2';
+    state.properties[3].mortgaged = true;
+    state.players[0].position = 0;
+
+    const r1 = applyAction(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] });
+    expect(r1.events).toContainEqual({
+      type: 'RENT_WAIVED',
+      playerId: 'p1',
+      ownerId: 'p2',
+      tileIndex: 3,
+      reason: 'mortgaged',
+    });
+
+    const state2 = make3PlayerGame();
+    state2.houseRules.noRentInJail = true;
+    state2.properties[3].ownerId = 'p2';
+    state2.players[1].inJail = true;
+    state2.players[0].position = 0;
+
+    const r2 = applyAction(state2, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] });
+    expect(r2.events).toContainEqual({
+      type: 'RENT_WAIVED',
+      playerId: 'p1',
+      ownerId: 'p2',
+      tileIndex: 3,
+      reason: 'owner_in_jail',
+    });
+  });
 });

@@ -5,7 +5,7 @@ import { TOKEN_DEFS, type GameState, type PlayerState, type TokenId } from '@mon
 import { getTokenSlotPosition } from './boardLayout';
 import { liveTokenPositions } from './liveTokenPos';
 import { sfx } from '../audio/sfx';
-import { useGameStore, type MoveLeg } from '../store/gameStore';
+import { useGameStore, type MoveLeg, type PendingMoveBatch } from '../store/gameStore';
 
 function normalizeAngle(a: number): number {
   const twoPi = Math.PI * 2;
@@ -383,6 +383,7 @@ function AnimatedPlayerToken({
   const landRippleMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const visualTileRef = useRef<number>(player.position);
   const visualJailRef = useRef<boolean>(player.inJail);
+  const lastConsumedSeqRef = useRef<number>(0);
   const hopQueueRef = useRef<Array<{ pos: [number, number, number]; teleport?: boolean }>>([]);
   const fromPosRef = useRef(new THREE.Vector3(tx, ty, tz));
   const toPosRef = useRef(new THREE.Vector3(tx, ty, tz));
@@ -422,14 +423,25 @@ function AnimatedPlayerToken({
     const prevJail = visualJailRef.current;
     const nextTile = player.position;
 
-    // Defense-in-depth: peek pending legs before consuming so we NEVER consume legs
-    // against a stale player.position / [tx, ty, tz] if events ever arrive before state.
-    const peekedLegs: MoveLeg[] | undefined = useGameStore.getState().pendingMoveLegs[player.id];
-    if (peekedLegs && peekedLegs.length > 0 && peekedLegs[peekedLegs.length - 1].to !== nextTile) {
+    // Defense-in-depth: peek pending batch before consuming so we NEVER consume legs
+    // against a stale player.position / [tx, ty, tz] or replay the same moveSeq twice.
+    const peekedBatch: PendingMoveBatch | undefined = useGameStore.getState().pendingMoveLegs[player.id];
+    if (
+      peekedBatch &&
+      peekedBatch.legs.length > 0 &&
+      peekedBatch.legs[peekedBatch.legs.length - 1].to !== nextTile
+    ) {
       return;
     }
 
-    const legs: MoveLeg[] | undefined = useGameStore.getState().consumeMoveLegs(player.id);
+    const batch: PendingMoveBatch | undefined = useGameStore.getState().consumeMoveLegs(player.id);
+    if (batch && batch.seq <= lastConsumedSeqRef.current) {
+      return;
+    }
+    if (batch) {
+      lastConsumedSeqRef.current = batch.seq;
+    }
+    const legs: MoveLeg[] | undefined = batch?.legs;
 
     if (prevTile === nextTile && prevJail === player.inJail && (!legs || legs.length === 0)) {
       if (!activeMoveRef.current && hopQueueRef.current.length === 0 && hopProgressRef.current >= 1) {

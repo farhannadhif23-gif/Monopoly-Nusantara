@@ -48,9 +48,14 @@ export function sanitizeClientAction(
   const playerId = expectedPlayerId;
 
   switch (raw.type) {
-    case 'ROLL_DICE':
+    case 'ROLL_DICE': {
       // Intentionally omit forcedDice & now so clients cannot rig rolls or spoof timestamps
-      return { action: { type: 'ROLL_DICE', playerId } };
+      const actionId =
+        typeof raw.actionId === 'string' && raw.actionId.trim().length > 0
+          ? raw.actionId.trim().slice(0, 64)
+          : undefined;
+      return { action: actionId ? { type: 'ROLL_DICE', playerId, actionId } : { type: 'ROLL_DICE', playerId } };
+    }
     case 'BUY_PROPERTY':
       return { action: { type: 'BUY_PROPERTY', playerId } };
     case 'DECLINE_PROPERTY':
@@ -156,7 +161,12 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
     } else if (res.room) {
       io.to(res.room.code).emit('room:updated', res.room);
       if (res.room.gameState) {
-        io.to(res.room.code).emit('game:state', res.room.gameState);
+        io.to(res.room.code).emit('game:update', {
+          seq: manager.getStateSeq(res.room.code),
+          state: res.room.gameState,
+          events: [],
+          room: res.room,
+        });
       }
     }
   };
@@ -364,7 +374,12 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
         if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
         io.to(res.room.code).emit('room:updated', res.room);
         if (res.room.gameState) {
-          io.to(res.room.code).emit('game:state', res.room.gameState);
+          io.to(res.room.code).emit('game:update', {
+            seq: manager.getStateSeq(res.room.code),
+            state: res.room.gameState,
+            events: [],
+            room: res.room,
+          });
         }
         cb?.({ ok: true, room: res.room });
       } catch (err) {
@@ -394,7 +409,14 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
           registerPlayerSocket(payload.playerId);
           socket.join(res.room.code);
           io.to(res.room.code).emit('room:updated', res.room);
-          if (res.room.gameState) io.to(res.room.code).emit('game:state', res.room.gameState);
+          if (res.room.gameState) {
+            io.to(res.room.code).emit('game:update', {
+              seq: manager.getStateSeq(res.room.code),
+              state: res.room.gameState,
+              events: [],
+              room: res.room,
+            });
+          }
           cb?.({ ok: true, room: res.room });
         } catch (err) {
           console.error('[room:reconnect] error:', err);
@@ -441,14 +463,51 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
           cb?.({ ok: false, error: res.error });
           return;
         }
-        io.to(res.room.code).emit('game:events', res.result.events);
-        io.to(res.room.code).emit('game:state', res.result.state);
-        io.to(res.room.code).emit('room:updated', res.room);
+        if (res.deduplicated) {
+          cb?.({ ok: true, deduplicated: true });
+          return;
+        }
+        io.to(res.room.code).emit('game:update', {
+          seq: res.seq ?? manager.getStateSeq(res.room.code),
+          state: res.result.state,
+          events: res.result.events,
+          room: res.room,
+        });
         cb?.({ ok: true });
       } catch (err) {
         console.error('[game:action] error:', err);
         socket.emit('game:error', 'Terjadi kesalahan saat memproses aksi.');
         cb?.({ ok: false, error: 'Terjadi kesalahan saat memproses aksi.' });
+      }
+    });
+
+    socket.on('turn:extendTradeTime', (payload: { code?: string }, cb?: (resp: unknown) => void) => {
+      try {
+        if (!meta.playerId || !meta.roomCode) {
+          cb?.({ ok: false, extended: false, error: 'Belum tergabung dalam room.' });
+          return;
+        }
+        if (!isRecord(payload) || !isNonEmptyString(payload.code) || payload.code.toUpperCase() !== meta.roomCode) {
+          cb?.({ ok: false, extended: false, error: 'Kode room tidak sesuai.' });
+          return;
+        }
+        const res = manager.extendTradeTime(meta.roomCode, meta.playerId);
+        if (res.error || !res.room) {
+          cb?.({ ok: false, extended: false, error: res.error });
+          return;
+        }
+        if (res.extended) {
+          io.to(res.room.code).emit('room:updated', res.room);
+          io.to(res.room.code).emit('turn:tradeTimeExtended', {
+            playerId: meta.playerId,
+            playerName: res.playerName ?? meta.playerName ?? 'Pemain',
+            turnDeadline: res.room.turnDeadline,
+          });
+        }
+        cb?.({ ok: true, extended: res.extended, room: res.room });
+      } catch (err) {
+        console.error('[turn:extendTradeTime] error:', err);
+        cb?.({ ok: false, extended: false, error: 'Gagal menambah waktu trade.' });
       }
     });
 
@@ -487,7 +546,12 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
           if (room) {
             io.to(room.code).emit('room:updated', room);
             if (room.gameState) {
-              io.to(room.code).emit('game:state', room.gameState);
+              io.to(room.code).emit('game:update', {
+                seq: manager.getStateSeq(room.code),
+                state: room.gameState,
+                events: [],
+                room,
+              });
             }
           }
         }
