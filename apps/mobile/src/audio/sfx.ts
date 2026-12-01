@@ -63,8 +63,11 @@ class SoundEngine {
       this.stopBgm();
       return false;
     }
+    if (this.muted) {
+      this.muted = false;
+    }
     this.startBgm();
-    return true;
+    return this.bgmPlaying;
   }
 
   startBgm() {
@@ -73,7 +76,7 @@ class SoundEngine {
     // Gentle Nusantara slendro gamelan + soft gong pulse
     const notes = [293.66, 349.23, 392.0, 440.0, 523.25, 440.0, 392.0, 349.23];
     this.bgmTimer = window.setInterval(() => {
-      if (this.muted) return;
+      if (this.muted || (typeof document !== 'undefined' && document.hidden)) return;
       const step = this.bgmStep++;
       const freq = notes[step % notes.length];
       this.playTone(freq, 0.42, 'triangle', 0.034);

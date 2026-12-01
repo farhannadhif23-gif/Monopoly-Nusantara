@@ -8,6 +8,7 @@ import {
   UTILITY_TILES,
   formatRupiah,
   getEffectiveRent,
+  getUnmortgageCost,
   ownsFullColorGroup,
 } from '@monopoli/shared';
 import { Eye, X } from 'lucide-react';
@@ -28,6 +29,15 @@ export function PropertyCardModal() {
   const [peeking, setPeeking] = useState(false);
 
   const pendingIdx = gameState?.pendingTileIndex ?? null;
+
+  useEffect(() => {
+    if (inspectedTile === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInspectedTile(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inspectedTile, setInspectedTile]);
   useEffect(() => {
     setPeeking(false);
   }, [pendingIdx, gameState?.turnNumber, gameState?.phase]);
@@ -112,7 +122,12 @@ export function PropertyCardModal() {
   }
 
   return (
-    <div className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Detail petak ${tile.name}`}
+      className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-sm bg-[#132623] border border-amber-400/30 rounded-3xl overflow-hidden shadow-2xl animate-pop-in">
         {/* Deed Header */}
         <div className="p-4 text-center relative" style={{ backgroundColor: headerColor }}>
@@ -221,7 +236,7 @@ export function PropertyCardModal() {
                 <div className="flex justify-between px-2 text-[11px] text-slate-400">
                   <span>Nilai Gadai / Tebus</span>
                   <span>
-                    {formatRupiah(Math.floor(tile.price * 0.5), true)} / {formatRupiah(Math.ceil(tile.price * 0.55), true)}
+                    {formatRupiah(Math.floor(tile.price * 0.5), true)} / {formatRupiah(getUnmortgageCost(tile.price), true)}
                   </span>
                 </div>
               )}

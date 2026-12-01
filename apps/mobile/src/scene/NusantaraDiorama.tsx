@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { TimeOfDay } from '../store/gameStore';
@@ -102,7 +102,7 @@ function HotAirBalloon({
 
 const VIADUCT_PIER_ANGLES = Array.from({ length: 12 }, (_, i) => (i / 12) * Math.PI * 2);
 
-export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
+export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   const cloudsRef = useRef<THREE.Group>(null);
   const birdsRef = useRef<THREE.Group>(null);
   const pinisiRef = useRef<THREE.Group>(null);
@@ -198,16 +198,28 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
       waveRing2Ref.current.scale.set(sc, sc, 1);
     }
 
-    // Rising volcano smoke puffs
-    const puffs = [smoke1Ref.current, smoke2Ref.current, smoke3Ref.current];
-    puffs.forEach((puff, idx) => {
-      if (!puff) return;
-      const phase = (t * 0.42 + idx / 3) % 1;
-      puff.position.y = 0.85 + phase * 0.72;
-      puff.position.x = Math.sin(phase * 4 + idx) * 0.08;
-      const s = 0.7 + phase * 0.9;
-      puff.scale.set(s, s, s);
-    });
+    // Rising volcano smoke puffs (zero per-frame array allocations)
+    if (smoke1Ref.current) {
+      const p0 = (t * 0.42) % 1;
+      smoke1Ref.current.position.y = 0.85 + p0 * 0.72;
+      smoke1Ref.current.position.x = Math.sin(p0 * 4) * 0.08;
+      const s0 = 0.7 + p0 * 0.9;
+      smoke1Ref.current.scale.set(s0, s0, s0);
+    }
+    if (smoke2Ref.current) {
+      const p1 = (t * 0.42 + 1 / 3) % 1;
+      smoke2Ref.current.position.y = 0.85 + p1 * 0.72;
+      smoke2Ref.current.position.x = Math.sin(p1 * 4 + 1) * 0.08;
+      const s1 = 0.7 + p1 * 0.9;
+      smoke2Ref.current.scale.set(s1, s1, s1);
+    }
+    if (smoke3Ref.current) {
+      const p2 = (t * 0.42 + 2 / 3) % 1;
+      smoke3Ref.current.position.y = 0.85 + p2 * 0.72;
+      smoke3Ref.current.position.x = Math.sin(p2 * 4 + 2) * 0.08;
+      const s2 = 0.7 + p2 * 0.9;
+      smoke3Ref.current.scale.set(s2, s2, s2);
+    }
   });
 
   return (
@@ -984,4 +996,4 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
       </group>
     </group>
   );
-}
+});

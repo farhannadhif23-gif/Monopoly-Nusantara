@@ -42,7 +42,23 @@ interface Profile {
 function loadProfile(): Profile {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
-    if (raw) return JSON.parse(raw) as Profile;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Profile>;
+      const validToken = TOKEN_DEFS.some((t) => t.id === parsed?.token);
+      if (
+        parsed &&
+        typeof parsed.playerId === 'string' &&
+        parsed.playerId.trim().length > 0 &&
+        typeof parsed.playerName === 'string' &&
+        validToken
+      ) {
+        return {
+          playerId: parsed.playerId,
+          playerName: parsed.playerName,
+          token: parsed.token as TokenId,
+        };
+      }
+    }
   } catch {
     // ignore storage errors
   }
@@ -64,9 +80,21 @@ function loadSavedMatch(): SavedMatch | null {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SavedMatch;
-    if (parsed?.gameState && parsed.gameState.phase !== 'GAME_OVER') return parsed;
+    if (
+      parsed &&
+      (parsed.playType === 'solo' || parsed.playType === 'pass_and_play') &&
+      parsed.gameState &&
+      Array.isArray(parsed.gameState.players) &&
+      parsed.gameState.players.length >= 2 &&
+      typeof parsed.gameState.currentPlayerIndex === 'number' &&
+      parsed.gameState.players[parsed.gameState.currentPlayerIndex] &&
+      parsed.gameState.properties &&
+      parsed.gameState.phase !== 'GAME_OVER'
+    ) {
+      return parsed;
+    }
   } catch {
-    // ignore
+    // ignore corrupted storage
   }
   return null;
 }
@@ -124,6 +152,7 @@ export interface DiceRevealInfo {
   isDouble: boolean;
   sentToJail: boolean;
   freedFromJail: boolean;
+  freedByFine?: boolean;
   stayedInJail: boolean;
 }
 
@@ -131,6 +160,26 @@ let popupSeq = 1;
 let moveAnimSeq = 1;
 let monopolySeq = 1;
 let rollSeq = 1;
+
+function resetTransientMatchState() {
+  rollSeq++;
+  moveAnimSeq++;
+  monopolySeq++;
+  return {
+    inspectedTile: null,
+    showManageModal: false,
+    showTradeModal: false,
+    showChatDrawer: false,
+    passAndPlayHandoff: null,
+    isAnimatingMove: false,
+    rolling: false,
+    diceReveal: false,
+    lastDiceInfo: null,
+    pendingMoveLegs: {},
+    monopolyBanner: null,
+    cashPopups: [] as CashPopup[],
+  };
+}
 
 function extractDiceRevealInfo(
   events: GameEvent[],
@@ -140,8 +189,17 @@ function extractDiceRevealInfo(
   const rollEv = events.find((e): e is Extract<GameEvent, { type: 'DICE_ROLLED' }> => e.type === 'DICE_ROLLED');
   if (!rollEv) return null;
   const pl = state?.players.find((p) => p.id === rollEv.playerId);
-  const sentToJail = events.some((e) => e.type === 'SENT_TO_JAIL' && e.playerId === rollEv.playerId);
-  const freedFromJail = events.some((e) => e.type === 'LEFT_JAIL' && e.playerId === rollEv.playerId);
+  const movedEvent = events.some((e) => e.type === 'PLAYER_MOVED' && e.playerId === rollEv.playerId);
+  // Only flag 3x-doubles jail on the dice reveal card; landing on Tile 30 or a Jail card is shown after hopping
+  const sentToJail =
+    rollEv.isDouble &&
+    !movedEvent &&
+    events.some((e) => e.type === 'SENT_TO_JAIL' && e.playerId === rollEv.playerId);
+  const leftJailEv = events.find(
+    (e): e is Extract<GameEvent, { type: 'LEFT_JAIL' }> => e.type === 'LEFT_JAIL' && e.playerId === rollEv.playerId,
+  );
+  const freedFromJail = Boolean(leftJailEv);
+  const freedByFine = leftJailEv?.method === 'fine';
   const stayedInJail = Boolean(pl?.inJail && !hasMoved && !sentToJail && !freedFromJail);
   return {
     dice: rollEv.dice,
@@ -150,6 +208,7 @@ function extractDiceRevealInfo(
     isDouble: rollEv.isDouble,
     sentToJail,
     freedFromJail,
+    freedByFine,
     stayedInJail,
   };
 }
@@ -205,6 +264,12 @@ function extractMoveLegs(events: GameEvent[]): Record<string, MoveLeg[]> {
         list.push({ to: 10, teleport: true });
         legs[ev.playerId] = list;
       }
+    } else if (ev.type === 'LEFT_JAIL' && (ev.method === 'fine' || ev.method === 'card')) {
+      // Lock animation while token hops out of the jail cell to Just Visiting
+      const hasMove = events.some((e) => e.type === 'PLAYER_MOVED' && e.playerId === ev.playerId);
+      if (!hasMove) {
+        legs[ev.playerId] = [{ to: 10 }];
+      }
     }
   }
   return legs;
@@ -219,6 +284,7 @@ interface GameStore {
   profile: Profile;
   serverUrl: string;
   socket: Socket | null;
+  sessionToken: string | null;
   connected: boolean;
   room: RoomState | null;
   gameState: GameState | null;
@@ -297,8 +363,27 @@ interface GameStore {
   stepLocalAI: () => void;
 }
 
-const DEFAULT_SERVER_URL =
-  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SERVER_URL ?? 'http://localhost:3001';
+function resolveDefaultServerUrl(): string {
+  const configured = import.meta.env.VITE_SERVER_URL?.trim();
+  if (configured) return configured;
+
+  if (typeof window !== 'undefined') {
+    const isCapacitor = 'Capacitor' in window;
+    const { protocol, hostname, port, origin } = window.location;
+    if (!isCapacitor && (protocol === 'http:' || protocol === 'https:')) {
+      // Local Vite dev server (:5173) -> connect to local/LAN Express server on :3001
+      if (port === '5173') {
+        return `${protocol}//${hostname}:3001`;
+      }
+      // Single-service hosted deployment (e.g. Render / Railway) -> same origin
+      return origin;
+    }
+  }
+
+  return 'http://localhost:3001';
+}
+
+const DEFAULT_SERVER_URL = resolveDefaultServerUrl();
 
 export const useGameStore = create<GameStore>((set, get) => ({
   screen: 'home',
@@ -306,6 +391,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   profile: loadProfile(),
   serverUrl: DEFAULT_SERVER_URL,
   socket: null,
+  sessionToken: null,
   connected: false,
   room: null,
   gameState: null,
@@ -351,7 +437,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return { profile: next };
     }),
 
-  setServerUrl: (url) => set({ serverUrl: url }),
+  setServerUrl: (url) => {
+    const trimmed = url.trim();
+    const prev = get();
+    if (prev.serverUrl === trimmed) return;
+    if (prev.socket) {
+      prev.socket.removeAllListeners();
+      prev.socket.disconnect();
+    }
+    set({ serverUrl: trimmed, socket: null, connected: false, room: null, sessionToken: null });
+  },
   setCameraMode: (cameraMode) => set({ cameraMode }),
   cycleTimeOfDay: () =>
     set((s) => ({
@@ -380,7 +475,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   toggleBgm: () =>
     set(() => {
       const bgmOn = sfx.toggleBgm();
-      return { bgmOn };
+      return { bgmOn, muted: sfx.isMuted() };
     }),
 
   toggleAiSpeed: () =>
@@ -402,40 +497,37 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (s.playType === 'online' && s.room) {
       s.leaveOnlineRoom();
     }
-    rollSeq++;
     set({
       screen: 'home',
       gameState: null,
       room: null,
+      sessionToken: null,
       savedMatch: loadSavedMatch(),
-      inspectedTile: null,
-      showManageModal: false,
-      showTradeModal: false,
-      showChatDrawer: false,
-      passAndPlayHandoff: null,
-      isAnimatingMove: false,
-      rolling: false,
-      diceReveal: false,
-      lastDiceInfo: null,
-      pendingMoveLegs: {},
+      ...resetTransientMatchState(),
     });
   },
 
   resumeSavedMatch: () => {
     const saved = loadSavedMatch();
     if (!saved) return;
-    rollSeq++;
-    set({
+    const gs = saved.gameState;
+    const aiPlayers = gs.players.filter((p) => p.isAI);
+    set((s) => ({
       screen: 'game',
       playType: saved.playType,
-      gameState: saved.gameState,
+      gameState: gs,
       savedMatch: saved,
-      isAnimatingMove: false,
-      rolling: false,
-      diceReveal: false,
-      lastDiceInfo: null,
-      pendingMoveLegs: {},
-    });
+      offlineMode: gs.mode,
+      offlineHouseRules: { ...gs.houseRules },
+      offlineAICount: saved.playType === 'solo' && aiPlayers.length > 0 ? aiPlayers.length : s.offlineAICount,
+      offlineAIDifficulty:
+        saved.playType === 'solo' && aiPlayers[0]?.aiDifficulty ? aiPlayers[0].aiDifficulty : s.offlineAIDifficulty,
+      passPlayers:
+        saved.playType === 'pass_and_play'
+          ? gs.players.map((p) => ({ name: p.name, token: p.token }))
+          : s.passPlayers,
+      ...resetTransientMatchState(),
+    }));
   },
 
   setOfflineConfig: (patch) =>
@@ -485,17 +577,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       players,
     });
     persistMatch(s.playType === 'solo' ? 'solo' : 'pass_and_play', gameState);
-    rollSeq++;
     set({
       screen: 'game',
       gameState,
       savedMatch: loadSavedMatch(),
       toast: null,
-      isAnimatingMove: false,
-      rolling: false,
-      diceReveal: false,
-      lastDiceInfo: null,
-      pendingMoveLegs: {},
+      ...resetTransientMatchState(),
     });
   },
 
@@ -508,11 +595,44 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ connected: true });
       const currentRoom = get().room;
       if (currentRoom) {
-        sock.emit('room:reconnect', { code: currentRoom.code, playerId: get().profile.playerId });
+        sock.emit('room:reconnect', {
+          code: currentRoom.code,
+          playerId: get().profile.playerId,
+          sessionToken: get().sessionToken ?? undefined,
+        });
       }
     });
+    sock.on('connect_error', () => {
+      set({
+        connected: false,
+        toast: `Tidak dapat terhubung ke server (${get().serverUrl}). Periksa URL server atau jaringan.`,
+      });
+    });
     sock.on('disconnect', () => set({ connected: false }));
+    sock.on('room:kicked', () => {
+      set({
+        room: null,
+        sessionToken: null,
+        gameState: null,
+        screen: 'lobby',
+        toast: 'Kamu dikeluarkan dari room oleh Host.',
+        ...resetTransientMatchState(),
+      });
+    });
     sock.on('room:updated', (room: RoomState) => {
+      const myId = get().profile.playerId;
+      const stillInRoom = room.players.some((p) => p.id === myId);
+      if (!stillInRoom) {
+        set({
+          room: null,
+          sessionToken: null,
+          gameState: null,
+          screen: 'lobby',
+          toast: 'Kamu tidak lagi berada di dalam room.',
+          ...resetTransientMatchState(),
+        });
+        return;
+      }
       set((s) => ({
         room,
         gameState: room.status === 'playing' ? (s.gameState ?? room.gameState) : (room.gameState ?? s.gameState),
@@ -530,7 +650,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
           if (monopolySeq === seq) set({ monopolyBanner: null });
         }, 3600);
       }
-      set({ gameState, screen: 'game' });
+      const turnOrPhaseChanged =
+        prev !== null &&
+        (prev.currentPlayerIndex !== gameState.currentPlayerIndex ||
+          (gameState.phase !== 'WAITING_ROLL' && gameState.phase !== 'TURN_END'));
+      set((st) => ({
+        gameState,
+        screen: 'game',
+        showManageModal: turnOrPhaseChanged ? false : st.showManageModal,
+        showTradeModal: turnOrPhaseChanged ? false : st.showTradeModal,
+      }));
     });
     sock.on('game:events', (events: GameEvent[]) => {
       triggerEventSfx(events);
@@ -592,7 +721,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }));
     });
     sock.on('room:closed', () => {
-      set({ room: null, gameState: null, screen: 'home', toast: 'Room ditutup.' });
+      set({
+        room: null,
+        sessionToken: null,
+        gameState: null,
+        screen: 'home',
+        toast: 'Room ditutup.',
+        ...resetTransientMatchState(),
+      });
     });
 
     set({ socket: sock });
@@ -611,9 +747,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
         mode: s.offlineMode,
         houseRules: s.offlineHouseRules,
       },
-      (resp: { ok: boolean; room?: RoomState; error?: string }) => {
-        if (resp?.ok && resp.room) set({ room: resp.room, toast: `Room ${resp.room.code} dibuat!` });
-        else set({ toast: resp?.error ?? 'Gagal membuat room. Pastikan server berjalan.' });
+      (resp: { ok: boolean; room?: RoomState; sessionToken?: string; error?: string }) => {
+        if (resp?.ok && resp.room) {
+          set({
+            room: resp.room,
+            sessionToken: resp.sessionToken ?? null,
+            toast: `Room ${resp.room.code} dibuat!`,
+          });
+        } else {
+          set({ toast: resp?.error ?? 'Gagal membuat room. Pastikan server berjalan.' });
+        }
       },
     );
   },
@@ -623,10 +766,23 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const sock = s.ensureSocket();
     sock.emit(
       'room:join',
-      { code: code.trim().toUpperCase(), playerId: s.profile.playerId, name: s.profile.playerName, token: s.profile.token },
-      (resp: { ok: boolean; room?: RoomState; error?: string }) => {
-        if (resp?.ok && resp.room) set({ room: resp.room, toast: `Berhasil gabung room ${resp.room.code}` });
-        else set({ toast: resp?.error ?? 'Gagal gabung room.' });
+      {
+        code: code.trim().toUpperCase(),
+        playerId: s.profile.playerId,
+        name: s.profile.playerName,
+        token: s.profile.token,
+        sessionToken: s.sessionToken ?? undefined,
+      },
+      (resp: { ok: boolean; room?: RoomState; sessionToken?: string; error?: string }) => {
+        if (resp?.ok && resp.room) {
+          set({
+            room: resp.room,
+            sessionToken: resp.sessionToken ?? s.sessionToken,
+            toast: `Berhasil gabung room ${resp.room.code}`,
+          });
+        } else {
+          set({ toast: resp?.error ?? 'Gagal gabung room.' });
+        }
       },
     );
   },
@@ -637,9 +793,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sock.emit(
       'room:quickmatch',
       { playerId: s.profile.playerId, name: s.profile.playerName, token: s.profile.token, mode },
-      (resp: { ok: boolean; room?: RoomState; error?: string }) => {
-        if (resp?.ok && resp.room) set({ room: resp.room, toast: `Masuk antrean Quick Match (${mode})` });
-        else set({ toast: resp?.error ?? 'Gagal mencari lawan.' });
+      (resp: { ok: boolean; room?: RoomState; sessionToken?: string; error?: string }) => {
+        if (resp?.ok && resp.room) {
+          set({
+            room: resp.room,
+            sessionToken: resp.sessionToken ?? null,
+            toast: `Masuk antrean Quick Match (${mode})`,
+          });
+        } else {
+          set({ toast: resp?.error ?? 'Gagal mencari lawan.' });
+        }
       },
     );
   },
@@ -673,7 +836,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (s.socket && s.room) {
       s.socket.emit('room:leave', { code: s.room.code });
     }
-    set({ room: null });
+    set({ room: null, sessionToken: null });
   },
 
   sendChat: (text, isEmote = false) => {
@@ -762,6 +925,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     const closeModals = action.type === 'ROLL_DICE' || action.type === 'END_TURN';
+    const clearInspected = action.type === 'BUY_PROPERTY' || action.type === 'DECLINE_PROPERTY';
 
     set((st) => ({
       gameState: res.state,
@@ -773,6 +937,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       isAnimatingMove: moved ? true : st.isAnimatingMove,
       pendingMoveLegs: moved ? { ...st.pendingMoveLegs, ...legs } : st.pendingMoveLegs,
       monopolyBanner: banner ?? st.monopolyBanner,
+      inspectedTile: clearInspected ? null : st.inspectedTile,
       showManageModal: closeModals ? false : st.showManageModal,
       showTradeModal: closeModals ? false : st.showTradeModal,
     }));

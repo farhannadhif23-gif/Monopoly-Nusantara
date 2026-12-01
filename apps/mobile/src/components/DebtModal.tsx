@@ -15,7 +15,12 @@ export function DebtModal() {
   const owned = Object.values(gameState.properties).filter((p) => p.ownerId === debtor.id);
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Penyelesaian Utang"
+      className="fixed inset-0 z-40 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-md bg-[#132623] border border-rose-500/60 rounded-3xl p-5 space-y-4 shadow-2xl animate-pop-in">
         <div className="flex items-center gap-2 text-rose-400 font-display text-lg font-bold">
           <AlertTriangle className="w-5 h-5" /> Saldo Tidak Cukup!

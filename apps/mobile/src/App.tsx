@@ -16,26 +16,24 @@ import { ChatDrawer } from './components/ChatDrawer';
 import { DiceRevealOverlay } from './components/DiceRevealOverlay';
 
 export default function App() {
-  const {
-    screen,
-    playType,
-    gameState,
-    cameraMode,
-    timeOfDay,
-    rolling,
-    diceReveal,
-    isAnimatingMove,
-    monopolyBanner,
-    clearMonopolyBanner,
-    setAnimatingMove,
-    toast,
-    setToast,
-    aiSpeed,
-    cashPopups,
-    inspectedTile,
-    setInspectedTile,
-    stepLocalAI,
-  } = useGameStore();
+  const screen = useGameStore((s) => s.screen);
+  const playType = useGameStore((s) => s.playType);
+  const gameState = useGameStore((s) => s.gameState);
+  const cameraMode = useGameStore((s) => s.cameraMode);
+  const timeOfDay = useGameStore((s) => s.timeOfDay);
+  const rolling = useGameStore((s) => s.rolling);
+  const diceReveal = useGameStore((s) => s.diceReveal);
+  const isAnimatingMove = useGameStore((s) => s.isAnimatingMove);
+  const monopolyBanner = useGameStore((s) => s.monopolyBanner);
+  const clearMonopolyBanner = useGameStore((s) => s.clearMonopolyBanner);
+  const setAnimatingMove = useGameStore((s) => s.setAnimatingMove);
+  const toast = useGameStore((s) => s.toast);
+  const setToast = useGameStore((s) => s.setToast);
+  const aiSpeed = useGameStore((s) => s.aiSpeed);
+  const cashPopups = useGameStore((s) => s.cashPopups);
+  const inspectedTile = useGameStore((s) => s.inspectedTile);
+  const setInspectedTile = useGameStore((s) => s.setInspectedTile);
+  const stepLocalAI = useGameStore((s) => s.stepLocalAI);
 
   const handleTileClick = useCallback((idx: number) => setInspectedTile(idx), [setInspectedTile]);
   const handleTokenMoveComplete = useCallback(() => setAnimatingMove(false), [setAnimatingMove]);
@@ -61,11 +59,12 @@ export default function App() {
 
   // Keyboard shortcut for PC players: Space = Roll Dice / End Turn
   useEffect(() => {
-    if (screen !== 'game' || !gameState) return;
+    if (screen !== 'game') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const st = useGameStore.getState();
       if (
         !st.gameState ||
@@ -96,7 +95,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, gameState]);
+  }, [screen]);
 
   const toastBanner = toast ? (
     <button
@@ -157,7 +156,7 @@ export default function App() {
 
       {/* Color Monopoly Celebration Banner */}
       {monopolyBanner && (
-        <div className="pointer-events-none fixed inset-x-0 top-20 z-40 flex justify-center px-4">
+        <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--sat)+9rem)] sm:top-20 z-40 flex justify-center px-4">
           <button
             type="button"
             onClick={clearMonopolyBanner}
@@ -182,7 +181,7 @@ export default function App() {
 
       {/* Floating Transaction Feedback (+Rp / -Rp) — right-aligned so it never overlaps CardModal */}
       {cashPopups.length > 0 && (
-        <div className="pointer-events-none fixed top-24 right-3 sm:right-5 z-40 flex flex-col items-end gap-1.5">
+        <div className="pointer-events-none fixed top-[calc(var(--sat)+10rem)] sm:top-24 right-3 sm:right-5 z-40 flex flex-col items-end gap-1.5">
           {cashPopups.map((p) => (
             <div
               key={p.id}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -430,6 +430,12 @@ function HouseMesh({
   const ref = useRef<THREE.Group>(null);
   const progress = useRef(0);
 
+  useLayoutEffect(() => {
+    if (ref.current) {
+      ref.current.scale.set(0.01, 0.01, 0.01);
+    }
+  }, []);
+
   useFrame((_s, delta) => {
     if (!ref.current || progress.current >= 1) return;
     progress.current = Math.min(1, progress.current + Math.min(delta, 0.05) * 4.5);
@@ -442,7 +448,7 @@ function HouseMesh({
 
   if (isHotel) {
     return (
-      <group ref={ref} position={position} scale={[0.01, 0.01, 0.01]}>
+      <group ref={ref} position={position}>
         {/* Marble Resort Terrace Base */}
         <mesh position={[0, 0.015, 0]} receiveShadow>
           <boxGeometry args={[0.44, 0.03, 0.34]} />
@@ -494,7 +500,7 @@ function HouseMesh({
   }
 
   return (
-    <group ref={ref} position={position} scale={[0.01, 0.01, 0.01]}>
+    <group ref={ref} position={position}>
       {/* Warm Dark-Wood Plinth */}
       <mesh position={[0, 0.02, 0]} castShadow>
         <boxGeometry args={[0.2, 0.04, 0.2]} />
@@ -536,6 +542,15 @@ function JailCage3D({ active }: { active: boolean }) {
   const ref = useRef<THREE.Group>(null);
   const tf = TILE_TRANSFORMS[10];
 
+  useLayoutEffect(() => {
+    if (ref.current) {
+      const initY = active ? 0.11 : 2.8;
+      ref.current.position.set(tf.x + JAIL_CELL_OFFSET.x, initY, tf.z + JAIL_CELL_OFFSET.z);
+      ref.current.visible = initY < 2.6;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useFrame((_s, delta) => {
     if (!ref.current) return;
     const targetY = active ? 0.11 : 2.8;
@@ -559,7 +574,7 @@ function JailCage3D({ active }: { active: boolean }) {
   ];
 
   return (
-    <group ref={ref} position={[tf.x + JAIL_CELL_OFFSET.x, active ? 0.11 : 2.8, tf.z + JAIL_CELL_OFFSET.z]}>
+    <group ref={ref}>
       {/* Orange Jail Cell Floor Highlight */}
       <mesh position={[0, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[0.84, 0.84]} />
@@ -600,12 +615,29 @@ function TileBeaconFrame({
   color: string;
   strong: boolean;
 }) {
-  const matRef = useRef<THREE.MeshStandardMaterial>(null);
+  const mat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: strong ? 1.1 : 0.6,
+        transparent: true,
+        opacity: strong ? 0.9 : 0.65,
+      }),
+    [color, strong],
+  );
+
+  useEffect(() => {
+    mat.needsUpdate = true;
+    return () => {
+      mat.dispose();
+    };
+  }, [mat]);
+
   useFrame(({ clock }) => {
-    if (!matRef.current) return;
     const pulse = 0.55 + Math.sin(clock.getElapsedTime() * 5.2) * 0.45;
-    matRef.current.emissiveIntensity = (strong ? 0.95 : 0.45) + pulse * (strong ? 0.55 : 0.3);
-    matRef.current.opacity = (strong ? 0.85 : 0.55) + pulse * 0.15;
+    mat.emissiveIntensity = (strong ? 0.95 : 0.45) + pulse * (strong ? 0.55 : 0.3);
+    mat.opacity = (strong ? 0.85 : 0.55) + pulse * 0.15;
   });
 
   const t = 0.055;
@@ -620,16 +652,8 @@ function TileBeaconFrame({
         { pos: [-hw, 0, 0] as [number, number, number], size: [t, 0.018, depth - 0.03] as [number, number, number] },
         { pos: [hw, 0, 0] as [number, number, number], size: [t, 0.018, depth - 0.03] as [number, number, number] },
       ].map((bar, i) => (
-        <mesh key={i} position={bar.pos}>
+        <mesh key={i} position={bar.pos} material={mat}>
           <boxGeometry args={bar.size} />
-          <meshStandardMaterial
-            ref={i === 0 ? matRef : undefined}
-            color={color}
-            emissive={color}
-            emissiveIntensity={strong ? 1.1 : 0.6}
-            transparent
-            opacity={strong ? 0.9 : 0.65}
-          />
         </mesh>
       ))}
     </group>
@@ -647,6 +671,9 @@ export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3
   const textures = useMemo(() => BOARD_TILES.map((t) => createTileTexture(t)), []);
 
   useEffect(() => {
+    textures.forEach((tex) => {
+      tex.needsUpdate = true;
+    });
     return () => {
       textures.forEach((tex) => tex.dispose());
     };
@@ -714,6 +741,7 @@ export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3
             position={[tf.x, 0.06, tf.z]}
             rotation={[0, tf.rotationY, 0]}
             onClick={(e) => {
+              if (e.delta > 6) return;
               e.stopPropagation();
               onTileClick(idx);
             }}
@@ -734,9 +762,8 @@ export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3
               <planeGeometry args={[tf.width - 0.045, tf.depth - 0.045]} />
               <meshStandardMaterial
                 map={textures[idx]}
+                color={prop?.mortgaged ? '#94A3B8' : '#FFFFFF'}
                 roughness={0.65}
-                transparent={prop?.mortgaged}
-                opacity={prop?.mortgaged ? 0.65 : 1}
               />
             </mesh>
 

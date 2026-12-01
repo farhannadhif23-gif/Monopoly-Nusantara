@@ -15,6 +15,7 @@ import {
   TRANSPORT_TILES,
   UTILITY_TILES,
   formatRupiah,
+  getUnmortgageCost,
   isOwnableTile,
 } from './board.js';
 import { ALL_CARDS_BY_ID, DANA_UMUM_CARDS, KESEMPATAN_CARDS } from './cards.js';
@@ -35,6 +36,14 @@ import type {
 
 const MAX_TRADE_PROPOSALS_PER_TURN = 3;
 
+function cloneDebt(debt: DebtState): DebtState {
+  return {
+    ...debt,
+    creditors: debt.creditors ? debt.creditors.map((c) => ({ ...c })) : undefined,
+    pendingDebts: debt.pendingDebts ? debt.pendingDebts.map((d) => cloneDebt(d)) : undefined,
+  };
+}
+
 function cloneState(state: GameState): GameState {
   return {
     ...state,
@@ -54,7 +63,7 @@ function cloneState(state: GameState): GameState {
           requestProperties: [...state.activeTrade.requestProperties],
         }
       : null,
-    debt: state.debt ? { ...state.debt } : null,
+    debt: state.debt ? cloneDebt(state.debt) : null,
     danaUmumDeck: [...state.danaUmumDeck],
     kesempatanDeck: [...state.kesempatanDeck],
     rankings: state.rankings.map((r) => ({ ...r })),
@@ -155,7 +164,7 @@ export function canBuildHouse(
   if (state.phase !== 'WAITING_ROLL' && state.phase !== 'TURN_END') {
     return { ok: false, reason: 'Tidak bisa membangun pada fase ini.' };
   }
-  if (tile.type !== 'property' || !tile.group || !tile.houseCost || !prop) {
+  if (!tile || tile.type !== 'property' || !tile.group || !tile.houseCost || !prop) {
     return { ok: false, reason: 'Petak ini tidak bisa dibangun.' };
   }
   if (prop.ownerId !== playerId) return { ok: false, reason: 'Bukan pemilik properti.' };
@@ -207,7 +216,7 @@ export function canSellHouse(
   if (!isActiveTurn && !isDebtOwner) {
     return { ok: false, reason: 'Hanya bisa menjual bangunan pada giliran sendiri atau saat melunasi utang.' };
   }
-  if (tile.type !== 'property' || !tile.group || !tile.houseCost || !prop) {
+  if (!tile || tile.type !== 'property' || !tile.group || !tile.houseCost || !prop) {
     return { ok: false, reason: 'Petak ini tidak memiliki bangunan.' };
   }
   if (prop.ownerId !== playerId) return { ok: false, reason: 'Bukan pemilik properti.' };
@@ -218,7 +227,7 @@ export function canSellHouse(
   if (prop.houses < maxInGroup) {
     return { ok: false, reason: 'Penjualan bangunan harus merata dari jumlah tertinggi.' };
   }
-  if (prop.houses === 5) {
+  if (prop.houses === 5 && !isDebtOwner) {
     const housesPerHotel = getHousesPerHotel(state);
     if (state.bankHouses < housesPerHotel) {
       return { ok: false, reason: 'Stok rumah di Bank tidak cukup untuk memecah Hotel.' };
@@ -523,16 +532,18 @@ function resolveLanding(
       const rent = getEffectiveRent(state, tile.index, diceTotal, overrides);
       if (rent > 0) {
         const owner = state.players.find((p) => p.id === prop.ownerId)!;
-        addLog(state, `${player.name} membayar sewa ${formatRupiah(rent)} ke ${owner.name} (${tile.name}).`);
-        events.push({
-          type: 'RENT_PAID',
-          fromPlayerId: player.id,
-          toPlayerId: owner.id,
-          tileIndex: tile.index,
-          amount: rent,
-        });
         const paid = chargePlayer(state, events, player.id, owner.id, rent, `Sewa ${tile.name}`, nextAfter);
-        if (paid) finishActionToNextPhase(state);
+        if (paid) {
+          addLog(state, `${player.name} membayar sewa ${formatRupiah(rent)} ke ${owner.name} (${tile.name}).`);
+          events.push({
+            type: 'RENT_PAID',
+            fromPlayerId: player.id,
+            toPlayerId: owner.id,
+            tileIndex: tile.index,
+            amount: rent,
+          });
+          finishActionToNextPhase(state);
+        }
       } else {
         finishActionToNextPhase(state);
       }
@@ -761,6 +772,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): void {
   state.hasRolledThisTurn = false;
   state.extraRollPending = false;
   state.pendingTileIndex = null;
+  state.lastCard = null;
   state.tradeProposalsThisTurn = 0;
   state.players[nextIdx].consecutiveDoubles = 0;
 
@@ -790,14 +802,29 @@ function executeBankruptcy(state: GameState, events: GameEvent[], debtorId: stri
     creditor.freeJailCards += debtor.freeJailCards;
     debtor.freeJailCards = 0;
 
+    let buildingResale = 0;
     for (const prop of Object.values(state.properties)) {
       if (prop.ownerId !== debtorId) continue;
       if (prop.houses > 0) {
+        const tile = BOARD_TILES[prop.tileIndex];
+        const units = prop.houses === 5 ? housesPerHotel + 1 : prop.houses;
+        if (tile?.houseCost) {
+          buildingResale += Math.floor(units * tile.houseCost * 0.5);
+        }
         if (prop.houses === 5) state.bankHotels += 1;
         else state.bankHouses += prop.houses;
         prop.houses = 0;
       }
       prop.ownerId = creditorId;
+    }
+    if (buildingResale > 0) {
+      creditor.cash += buildingResale;
+      events.push({
+        type: 'CASH_CHANGED',
+        playerId: creditorId,
+        delta: buildingResale,
+        reason: 'Likuidasi Bangunan Bangkrut',
+      });
     }
     addLog(state, `💸 ${debtor.name} bangkrut! Seluruh aset berpindah ke ${creditor.name}.`);
   } else {
@@ -861,7 +888,10 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
   const state = cloneState(prevState);
   const events: GameEvent[] = [];
   const currentPlayer = state.players[state.currentPlayerIndex];
-  const now = 'now' in action && action.now ? action.now : Date.now();
+  const now =
+    'now' in action && typeof action.now === 'number' && Number.isFinite(action.now)
+      ? action.now
+      : Date.now();
 
   switch (action.type) {
     case 'ROLL_DICE': {
@@ -875,6 +905,18 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       let d1: number;
       let d2: number;
       if (action.forcedDice) {
+        if (
+          !Array.isArray(action.forcedDice) ||
+          action.forcedDice.length !== 2 ||
+          !Number.isSafeInteger(action.forcedDice[0]) ||
+          !Number.isSafeInteger(action.forcedDice[1]) ||
+          action.forcedDice[0] < 1 ||
+          action.forcedDice[0] > 6 ||
+          action.forcedDice[1] < 1 ||
+          action.forcedDice[1] > 6
+        ) {
+          return { state: prevState, events: [], error: 'Nilai dadu tidak valid.' };
+        }
         [d1, d2] = action.forcedDice;
       } else {
         const r1 = nextInt(state.rngSeed, 1, 6);
@@ -1054,6 +1096,9 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
         state.auction.highestBidderId === null
           ? AUCTION_START_BID
           : state.auction.currentBid + AUCTION_MIN_INCREMENT;
+      if (!Number.isSafeInteger(action.amount)) {
+        return { state: prevState, events: [], error: 'Nominal tawaran tidak valid.' };
+      }
       if (action.amount < minBid) {
         return { state: prevState, events: [], error: `Tawaran minimal ${formatRupiah(minBid)}.` };
       }
@@ -1151,12 +1196,18 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       const prop = state.properties[action.tileIndex];
       const player = state.players.find((p) => p.id === action.playerId)!;
       const housesPerHotel = getHousesPerHotel(state);
-      const refund = Math.floor(tile.houseCost! * 0.5);
+      let refund = Math.floor(tile.houseCost! * 0.5);
 
       if (prop.houses === 5) {
-        prop.houses = housesPerHotel;
+        const targetHouses =
+          state.bankHouses >= housesPerHotel
+            ? housesPerHotel
+            : Math.min(housesPerHotel, Math.max(0, state.bankHouses));
+        const soldUnits = housesPerHotel + 1 - targetHouses;
+        refund = Math.floor(tile.houseCost! * 0.5 * soldUnits);
+        prop.houses = targetHouses;
         state.bankHotels += 1;
-        state.bankHouses -= housesPerHotel;
+        state.bankHouses -= targetHouses;
       } else {
         prop.houses -= 1;
         state.bankHouses += 1;
@@ -1180,7 +1231,7 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       if (!player || (!isActiveTurn && !isDebtOwner)) {
         return { state: prevState, events: [], error: 'Tidak bisa menggadaikan properti sekarang.' };
       }
-      if (!prop || prop.ownerId !== player.id || prop.mortgaged) {
+      if (!tile || !prop || prop.ownerId !== player.id || prop.mortgaged) {
         return { state: prevState, events: [], error: 'Properti tidak bisa digadai.' };
       }
       if (tile.group && COLOR_GROUP_TILES[tile.group].some((idx) => state.properties[idx].houses > 0)) {
@@ -1208,10 +1259,10 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       ) {
         return { state: prevState, events: [], error: 'Tidak bisa menebus properti sekarang.' };
       }
-      if (!prop || prop.ownerId !== player.id || !prop.mortgaged) {
+      if (!tile || !prop || prop.ownerId !== player.id || !prop.mortgaged) {
         return { state: prevState, events: [], error: 'Properti tidak sedang digadai.' };
       }
-      const unmortgageCost = Math.ceil((tile.price ?? 0) * 0.55);
+      const unmortgageCost = getUnmortgageCost(tile.price ?? 0);
       if (player.cash < unmortgageCost) {
         return { state: prevState, events: [], error: `Butuh ${formatRupiah(unmortgageCost)} untuk menebus.` };
       }
@@ -1423,7 +1474,7 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       const debtorId = action.playerId;
 
       // 1. Sell houses/hotels starting from cheapest houseCost
-      for (let guard = 0; guard < 80; guard++) {
+      for (let guard = 0; guard < 200; guard++) {
         const d = working.players.find((p) => p.id === debtorId)!;
         if (!working.debt || d.cash >= working.debt.amount) break;
 
@@ -1433,14 +1484,22 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
 
         if (sellable.length > 0) {
           const r = applyAction(working, { type: 'SELL_HOUSE', playerId: debtorId, tileIndex: sellable[0].tileIndex });
+          if (r.error) break;
           working = r.state;
           allEvents.push(...r.events);
           continue;
         }
 
-        // 2. Mortgage cheapest unmortgaged property
+        // 2. Mortgage cheapest unmortgaged property (skipping groups that still have buildings)
         const mortgageable = Object.values(working.properties)
-          .filter((pr) => pr.ownerId === debtorId && !pr.mortgaged && pr.houses === 0)
+          .filter((pr) => {
+            if (pr.ownerId !== debtorId || pr.mortgaged || pr.houses > 0) return false;
+            const t = BOARD_TILES[pr.tileIndex];
+            if (t?.group && COLOR_GROUP_TILES[t.group].some((idx) => working.properties[idx].houses > 0)) {
+              return false;
+            }
+            return true;
+          })
           .sort((a, b) => (BOARD_TILES[a.tileIndex].price ?? 0) - (BOARD_TILES[b.tileIndex].price ?? 0));
 
         if (mortgageable.length > 0) {
@@ -1449,6 +1508,7 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
             playerId: debtorId,
             tileIndex: mortgageable[0].tileIndex,
           });
+          if (r.error) break;
           working = r.state;
           allEvents.push(...r.events);
           continue;
@@ -1495,6 +1555,17 @@ function validateTradeAssets(
   requestProperties: number[],
   requestJailCards: number,
 ): { ok: boolean; reason?: string } {
+  if (
+    !Number.isSafeInteger(offerCash) ||
+    !Number.isSafeInteger(requestCash) ||
+    !Number.isSafeInteger(offerJailCards) ||
+    !Number.isSafeInteger(requestJailCards)
+  ) {
+    return { ok: false, reason: 'Nilai trade harus berupa bilangan bulat yang valid.' };
+  }
+  if (!Array.isArray(offerProperties) || !Array.isArray(requestProperties)) {
+    return { ok: false, reason: 'Daftar properti trade tidak valid.' };
+  }
   if (offerCash < 0 || requestCash < 0 || offerJailCards < 0 || requestJailCards < 0) {
     return { ok: false, reason: 'Nilai trade tidak boleh negatif.' };
   }

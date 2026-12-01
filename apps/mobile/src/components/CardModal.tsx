@@ -20,7 +20,7 @@ export function CardModal() {
   const isDanaUmum = card.deck === 'dana_umum';
 
   return (
-    <div className="fixed inset-x-0 top-24 z-30 flex justify-center px-4 pointer-events-none">
+    <div className="fixed inset-x-0 top-[calc(var(--sat)+10rem)] sm:top-24 z-30 flex justify-center px-4 pointer-events-none">
       <button
         type="button"
         onClick={() => setDismissedId(key)}

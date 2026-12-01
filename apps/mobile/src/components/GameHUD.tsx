@@ -80,6 +80,18 @@ export function GameHUD() {
   const [nowMs, setNowMs] = useState(Date.now());
 
   useEffect(() => {
+    if (!confirmExit && !selectedPlayerId && !showLogDrawer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (confirmExit) setConfirmExit(false);
+      else if (selectedPlayerId) setSelectedPlayerId(null);
+      else if (showLogDrawer) setShowLogDrawer(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmExit, selectedPlayerId, showLogDrawer]);
+
+  useEffect(() => {
     if (playType !== 'online' || !room?.turnDeadline) return;
     const t = window.setInterval(() => setNowMs(Date.now()), 500);
     return () => window.clearInterval(t);
@@ -122,7 +134,12 @@ export function GameHUD() {
     <>
       {/* Pass & Play Handoff Curtain */}
       {passAndPlayHandoff && (
-        <div className="fixed inset-0 z-50 bg-[#0C1917]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-pop-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Serahkan perangkat ke ${passAndPlayHandoff}`}
+          className="fixed inset-0 z-50 bg-[#0C1917]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-pop-in"
+        >
           <div className="text-xs uppercase tracking-widest text-amber-300 font-semibold">Pass &amp; Play</div>
           <h2 className="font-display text-3xl font-bold mt-2">Serahkan HP ke {passAndPlayHandoff}</h2>
           <button
@@ -170,7 +187,7 @@ export function GameHUD() {
                     </span>
                     <span className="text-xs font-bold truncate max-w-[74px]">{p.name}</span>
                     {active && !p.bankrupt && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 motion-safe:animate-pulse shrink-0" />
                     )}
                     {p.inJail && (
                       <span className="text-[9px] px-1 rounded bg-orange-500/25 text-orange-300 font-bold">
@@ -220,6 +237,8 @@ export function GameHUD() {
                 type="button"
                 onClick={toggleAiSpeed}
                 title={`Kecepatan AI: ${aiSpeed}x`}
+                aria-label={`Ubah kecepatan AI, saat ini ${aiSpeed}x`}
+                aria-pressed={aiSpeed === 2}
                 className={`px-2 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-0.5 ${
                   aiSpeed === 2
                     ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
@@ -234,6 +253,7 @@ export function GameHUD() {
               type="button"
               onClick={cycleTimeOfDay}
               title={`Suasana: ${timeLabel}`}
+              aria-label={`Ganti suasana waktu, saat ini ${timeLabel}`}
               className={`px-2 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-1 ${
                 timeOfDay === 'night'
                   ? 'bg-[#0C1917]/95 border-sky-400/50 text-sky-200'
@@ -255,6 +275,7 @@ export function GameHUD() {
               type="button"
               onClick={cycleCamera}
               title={`Kamera: ${cameraLabel[cameraMode]}`}
+              aria-label={`Ganti sudut kamera, saat ini ${cameraLabel[cameraMode]}`}
               className="px-2 py-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200 hover:bg-[#132623] flex items-center gap-1 text-[11px] font-bold"
             >
               <Camera className="w-3.5 h-3.5" />
@@ -264,6 +285,8 @@ export function GameHUD() {
               type="button"
               onClick={toggleBgm}
               title="Musik Latar"
+              aria-label={bgmOn ? 'Matikan musik latar' : 'Nyalakan musik latar'}
+              aria-pressed={bgmOn}
               className={`p-2 rounded-xl border ${
                 bgmOn ? 'bg-amber-400/25 border-amber-400 text-amber-200' : 'bg-[#0C1917]/85 border-white/15 text-slate-300'
               }`}
@@ -274,6 +297,8 @@ export function GameHUD() {
               type="button"
               onClick={toggleMute}
               title="Suara"
+              aria-label={muted ? 'Nyalakan suara' : 'Bisukan suara'}
+              aria-pressed={muted}
               className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200"
             >
               {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
@@ -297,6 +322,7 @@ export function GameHUD() {
               type="button"
               onClick={() => setConfirmExit(true)}
               title="Menu Utama"
+              aria-label="Keluar ke menu utama"
               className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200"
             >
               <Home className="w-4 h-4" />
@@ -358,7 +384,12 @@ export function GameHUD() {
         const netWorth = target.bankrupt ? 0 : calculateNetWorth(gameState, target.id);
 
         return (
-          <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Profil aset ${target.name}`}
+            className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          >
             <div className="w-full max-w-md max-h-[82vh] bg-[#132623] border border-amber-400/35 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in">
               <div className="p-4 border-b border-white/10 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -454,7 +485,12 @@ export function GameHUD() {
 
       {/* Confirm Exit Modal */}
       {confirmExit && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi keluar ke menu utama"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-xs bg-[#132623] border border-amber-400/35 rounded-3xl p-5 space-y-4 text-center shadow-2xl animate-pop-in">
             <h3 className="font-display text-lg font-bold text-amber-300">Keluar ke Menu Utama?</h3>
             <p className="text-xs text-emerald-100/75">

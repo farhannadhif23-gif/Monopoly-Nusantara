@@ -56,7 +56,12 @@ export function AuctionModal() {
   );
 
   return (
-    <div className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Lelang ${tile.name}`}
+      className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-md bg-[#132623] border border-amber-400/45 rounded-3xl overflow-hidden shadow-2xl animate-pop-in">
         {/* Color Group Strip Header */}
         <div className="px-5 py-3 flex items-center justify-between" style={{ backgroundColor: headerColor }}>

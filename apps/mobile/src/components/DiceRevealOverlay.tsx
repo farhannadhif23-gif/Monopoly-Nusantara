@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
@@ -50,6 +50,7 @@ export function DieFaceSVG({
   const pips = PIP_POSITIONS[value] ?? PIP_POSITIONS[1];
   const isRed = value === 1 || value === 4;
   const pipRadius = value === 1 ? 12.5 : 8.5;
+  const gradId = useId();
 
   return (
     <svg
@@ -60,7 +61,7 @@ export function DieFaceSVG({
       className={`shrink-0 drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)] ${shaking ? 'animate-dice-shake' : 'animate-dice-land'}`}
     >
       <defs>
-        <linearGradient id={`dieBg_${highlight ? 'g' : 'i'}`} x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor={highlight ? '#FEF9C3' : '#FFFDF7'} />
           <stop offset="100%" stopColor={highlight ? '#FDE68A' : '#F1E8D6'} />
         </linearGradient>
@@ -72,7 +73,7 @@ export function DieFaceSVG({
         width="92"
         height="92"
         rx="20"
-        fill={`url(#dieBg_${highlight ? 'g' : 'i'})`}
+        fill={`url(#${gradId})`}
         stroke={highlight ? '#F59E0B' : '#B45309'}
         strokeWidth="5"
       />
@@ -118,7 +119,7 @@ export function DiceRevealOverlay() {
   // Phase 1: Rolling anticipation badge (never spoils the final roll!)
   if (rolling) {
     return (
-      <div className="pointer-events-none fixed inset-x-0 top-24 sm:top-28 z-30 flex justify-center px-4">
+      <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--sat)+10rem)] sm:top-28 z-30 flex justify-center px-4">
         <div className="px-5 py-3.5 rounded-3xl bg-[#0C1917]/92 border border-amber-400/45 shadow-2xl backdrop-blur-md flex items-center gap-4 animate-pop-in">
           <div className="flex items-center gap-2.5">
             <DieFaceSVG value={shuffleFaces[0]} size={46} shaking />
@@ -151,6 +152,9 @@ export function DiceRevealOverlay() {
     if (info.sentToJail) {
       badgeText = '3x KEMBAR • MASUK PENJARA!';
       badgeClass = 'bg-rose-500 text-white';
+    } else if (info.freedByFine) {
+      badgeText = 'DENDA PENJARA • BEBAS!';
+      badgeClass = 'bg-emerald-400 text-slate-950';
     } else if (info.freedFromJail) {
       badgeText = 'KEMBAR • BEBAS PENJARA!';
       badgeClass = 'bg-emerald-400 text-slate-950';
@@ -163,7 +167,7 @@ export function DiceRevealOverlay() {
     }
 
     return (
-      <div className="pointer-events-none fixed inset-x-0 top-20 sm:top-24 z-30 flex justify-center px-4">
+      <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--sat)+10rem)] sm:top-24 z-30 flex justify-center px-4">
         <div
           className={`relative px-6 py-4 rounded-3xl backdrop-blur-md shadow-[0_20px_50px_rgba(0,0,0,0.65)] border-2 animate-pop-in flex flex-col items-center gap-2.5 ${
             info.sentToJail
@@ -218,7 +222,7 @@ export function DiceRevealOverlay() {
     const [d1, d2] = gameState.lastDice;
     const isDouble = d1 === d2;
     return (
-      <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-30 animate-pop-in">
+      <div className="pointer-events-none fixed top-[calc(var(--sat)+9rem)] sm:top-20 left-1/2 -translate-x-1/2 z-30 animate-pop-in">
         <div
           className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-xl backdrop-blur-md border ${
             isDouble

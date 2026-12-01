@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { RECONNECT_GRACE_MS, TURN_TIMEOUT_MS } from '@monopoli/shared';
+import {
+  AUCTION_INITIAL_MS,
+  RECONNECT_GRACE_MS,
+  TRADE_TIMEOUT_MS,
+  TURN_TIMEOUT_MS,
+} from '@monopoli/shared';
 import { RoomManager } from '../roomManager.js';
+import { sanitizeClientAction } from '../socketHandlers.js';
 
 describe('Authoritative Multiplayer RoomManager', () => {
   it('creates private room, joins players, and migrates host when host leaves', () => {
@@ -68,5 +74,171 @@ describe('Authoritative Multiplayer RoomManager', () => {
 
     const lateReconnect = mgr.handleReconnect(room.code, 'u2', 40_000 + RECONNECT_GRACE_MS + 1000);
     expect(lateReconnect.error).toBeDefined();
+  });
+
+  it('sanitizeClientAction strips forcedDice/now and rejects RESOLVE_AUCTION or forged playerId', () => {
+    const rollRes = sanitizeClientAction(
+      { type: 'ROLL_DICE', playerId: 'u1', forcedDice: [6, 6], now: 123 },
+      'u1',
+    );
+    expect(rollRes.error).toBeUndefined();
+    expect(rollRes.action).toEqual({ type: 'ROLL_DICE', playerId: 'u1' });
+
+    const auctionCheat = sanitizeClientAction({ type: 'RESOLVE_AUCTION', playerId: 'u1' }, 'u1');
+    expect(auctionCheat.error).toBeDefined();
+
+    const badPlayer = sanitizeClientAction({ type: 'END_TURN', playerId: 'u2' }, 'u1');
+    expect(badPlayer.error).toBeDefined();
+
+    const malformed = sanitizeClientAction(null, 'u1');
+    expect(malformed.error).toBeDefined();
+  });
+
+  it('enforces sessionToken on reconnect and blocks joinRoomByCode bypass after AI takeover', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'Budi' });
+    const token1 = mgr.getSessionToken(room.code, 'u1');
+    expect(token1).toBeTruthy();
+
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Siti' });
+    const token2 = mgr.getSessionToken(room.code, 'u2');
+    expect(token2).toBeTruthy();
+
+    mgr.startMatch(room.code, 'u1', 1_000);
+    mgr.handleDisconnect(room.code, 'u2', 2_000);
+
+    // Attacker without valid sessionToken cannot hijack u2's seat
+    const hijackReconnect = mgr.handleReconnect(room.code, 'u2', 5_000, 'wrong-token');
+    expect(hijackReconnect.error).toBeDefined();
+    const hijackJoin = mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Attacker' });
+    expect(hijackJoin.error).toBeDefined();
+
+    // Legitimate player with sessionToken reconnects cleanly
+    const legit = mgr.handleReconnect(room.code, 'u2', 5_000, token2!);
+    expect(legit.error).toBeUndefined();
+
+    // After 60s expiry -> permanent AI takeover; joinRoomByCode cannot bypass it even with token
+    mgr.handleDisconnect(room.code, 'u2', 10_000);
+    mgr.tickTimers(10_000 + RECONNECT_GRACE_MS + 500);
+    const bypass = mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Siti', sessionToken: token2! });
+    expect(bypass.error).toBeDefined();
+  });
+
+  it('emits tick update & migrates host on 60s AI takeover, and deletes all-AI rooms', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'Host' });
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Guest' });
+    mgr.startMatch(room.code, 'u1', 1_000);
+
+    // Host disconnects -> after 60s, AI takes over, host migrates to u2, AND tick emits update!
+    mgr.handleDisconnect(room.code, 'u1', 2_000);
+    const ticks = mgr.tickTimers(2_000 + RECONNECT_GRACE_MS + 100);
+    expect(ticks.length).toBeGreaterThan(0);
+    const updated = mgr.getRoomState(room.code)!;
+    expect(updated.players.find((p) => p.id === 'u1')?.isAI).toBe(true);
+    expect(updated.players.find((p) => p.id === 'u1')?.isHost).toBe(false);
+    expect(updated.players.find((p) => p.id === 'u2')?.isHost).toBe(true);
+
+    // Now u2 also disconnects and expires -> all players are AI -> room gets cleaned up
+    mgr.handleDisconnect(room.code, 'u2', 100_000);
+    const cleanupTicks = mgr.tickTimers(100_000 + RECONNECT_GRACE_MS + 100);
+    expect(cleanupTicks.some((t) => t.code === room.code && t.closed)).toBe(true);
+    expect(mgr.getRoomState(room.code)).toBeNull();
+  });
+
+  it('cleans up dead disconnected lobbies and prevents Quick Match from joining dead host rooms', () => {
+    const mgr = new RoomManager();
+    const deadLobby = mgr.enqueueQuickMatch({ id: 'u1', name: 'DeadHost' }, 'classic');
+    mgr.handleDisconnect(deadLobby.code, 'u1', 1_000);
+
+    // New Quick Match player should NOT be trapped in a lobby with a disconnected host
+    const freshLobby = mgr.enqueueQuickMatch({ id: 'u2', name: 'LivePlayer' }, 'classic');
+    expect(freshLobby.code).not.toBe(deadLobby.code);
+
+    // After grace expiry, dead lobby is deleted by tickTimers
+    mgr.tickTimers(1_000 + RECONNECT_GRACE_MS + 100);
+    expect(mgr.getRoomState(deadLobby.code)).toBeNull();
+  });
+
+  it('mid-game leaveRoom preserves room when other human is within 60s grace period and ignores non-members', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'A' });
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'B' });
+    mgr.startMatch(room.code, 'u1', 1_000);
+
+    // Outsider calling leaveRoom does nothing
+    const outsider = mgr.leaveRoom(room.code, 'outsider');
+    expect(outsider.closed).toBe(false);
+    expect(mgr.getRoomState(room.code)).not.toBeNull();
+
+    // u2 briefly disconnects; u1 leaves -> room must survive for u2 to reconnect!
+    mgr.handleDisconnect(room.code, 'u2', 2_000);
+    const u1Left = mgr.leaveRoom(room.code, 'u1');
+    expect(u1Left.closed).toBe(false);
+    expect(mgr.getRoomState(room.code)).not.toBeNull();
+    expect(u1Left.room?.players.find((p) => p.id === 'u2')?.isHost).toBe(true);
+  });
+
+  it('auto-resolves expired auction & trade timers using authoritative server now', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'A' });
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'B' });
+    mgr.startMatch(room.code, 'u1', 10_000);
+
+    // Move u1 onto unowned Medan (1) by rolling forcedDice internally via gameState setup
+    const gs = mgr.getRoomState(room.code)!.gameState!;
+    gs.phase = 'AWAITING_BUY_DECISION';
+    gs.pendingTileIndex = 1;
+    gs.hasRolledThisTurn = true;
+
+    // Decline WITHOUT `now` property -> server must still stamp authoritative now=20_000
+    const dec = mgr.submitAction(room.code, { type: 'DECLINE_PROPERTY', playerId: 'u1' }, 20_000);
+    expect(dec.error).toBeUndefined();
+    expect(dec.room?.gameState?.phase).toBe('AUCTION');
+    expect(dec.room?.gameState?.auction?.startedAt).toBe(20_000);
+    expect(dec.room?.gameState?.auction?.expiresAt).toBe(20_000 + AUCTION_INITIAL_MS);
+
+    // Tick after auction expires -> auto-resolves auction
+    mgr.tickTimers(20_000 + AUCTION_INITIAL_MS + 100);
+    expect(mgr.getRoomState(room.code)?.gameState?.phase).toBe('TURN_END');
+
+    // Propose trade without `now` -> server stamps now=50_000, tick after TRADE_TIMEOUT_MS rejects
+    const prop = mgr.submitAction(
+      room.code,
+      {
+        type: 'PROPOSE_TRADE',
+        playerId: 'u1',
+        toPlayerId: 'u2',
+        offerCash: 100_000,
+        offerProperties: [],
+        offerJailCards: 0,
+        requestCash: 50_000,
+        requestProperties: [],
+        requestJailCards: 0,
+      },
+      50_000,
+    );
+    expect(prop.error).toBeUndefined();
+    expect(prop.room?.gameState?.phase).toBe('TRADE_PENDING');
+    expect(prop.room?.gameState?.activeTrade?.expiresAt).toBe(50_000 + TRADE_TIMEOUT_MS);
+
+    mgr.tickTimers(50_000 + TRADE_TIMEOUT_MS + 100);
+    expect(mgr.getRoomState(room.code)?.gameState?.phase).toBe('TURN_END');
+    expect(mgr.getRoomState(room.code)?.gameState?.activeTrade).toBeNull();
+  });
+
+  it('assigns unique colors after lobby leave and guards NaN maxPlayers', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'A' }, { maxPlayers: Number.NaN });
+    expect(room.maxPlayers).toBe(4);
+
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'B' });
+    mgr.leaveRoom(room.code, 'u1');
+    const joined3 = mgr.joinRoomByCode(room.code, { id: 'u3', name: 'C' });
+    const colors = joined3.room!.players.map((p) => p.color);
+    expect(new Set(colors).size).toBe(colors.length);
+
+    const cfg = mgr.updateConfig(room.code, 'u2', { maxPlayers: Number.NaN });
+    expect(cfg.room?.maxPlayers).toBe(4);
   });
 });

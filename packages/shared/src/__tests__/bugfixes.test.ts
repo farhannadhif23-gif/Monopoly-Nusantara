@@ -174,4 +174,168 @@ describe('Engine bugfix regressions', () => {
       expect(backEv.backward).toBe(true);
     }
   });
+
+  it('UNMORTGAGE_PROPERTY charges exact 55% integer cost without IEEE-754 +Rp 1 overcharge', () => {
+    const state = make3PlayerGame();
+    // Tile 11 = Semarang (1_400_000 -> 55% = 770_000), Tile 31 = Ubud (3_000_000 -> 1_650_000), Tile 37 = Menteng (3_500_000 -> 1_925_000)
+    state.properties[11].ownerId = 'p1';
+    state.properties[11].mortgaged = true;
+    state.properties[31].ownerId = 'p1';
+    state.properties[31].mortgaged = true;
+    state.properties[37].ownerId = 'p1';
+    state.properties[37].mortgaged = true;
+    state.players[0].cash = 770_000 + 1_650_000 + 1_925_000;
+
+    const r1 = applyAction(state, { type: 'UNMORTGAGE_PROPERTY', playerId: 'p1', tileIndex: 11 });
+    expect(r1.error).toBeUndefined();
+    expect(r1.state.players[0].cash).toBe(1_650_000 + 1_925_000);
+
+    const r2 = applyAction(r1.state, { type: 'UNMORTGAGE_PROPERTY', playerId: 'p1', tileIndex: 31 });
+    expect(r2.error).toBeUndefined();
+    expect(r2.state.players[0].cash).toBe(1_925_000);
+
+    const r3 = applyAction(r2.state, { type: 'UNMORTGAGE_PROPERTY', playerId: 'p1', tileIndex: 37 });
+    expect(r3.error).toBeUndefined();
+    expect(r3.state.players[0].cash).toBe(0);
+  });
+
+  it('rejects NaN, non-integer floats, and out-of-bounds inputs without crashing or corrupting cash', () => {
+    const state = make3PlayerGame();
+
+    // Out-of-bounds tileIndex on build/sell/mortgage/unmortgage
+    expect(applyAction(state, { type: 'BUILD_HOUSE', playerId: 'p1', tileIndex: 999 }).error).toBeDefined();
+    expect(applyAction(state, { type: 'SELL_HOUSE', playerId: 'p1', tileIndex: -1 }).error).toBeDefined();
+    expect(applyAction(state, { type: 'MORTGAGE_PROPERTY', playerId: 'p1', tileIndex: 999 }).error).toBeDefined();
+    expect(applyAction(state, { type: 'UNMORTGAGE_PROPERTY', playerId: 'p1', tileIndex: -5 }).error).toBeDefined();
+
+    // Invalid forcedDice
+    expect(applyAction(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [-1, 7] }).error).toBeDefined();
+    expect(applyAction(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [Number.NaN, 2] }).error).toBeDefined();
+    expect(applyAction(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1.5, 2] }).error).toBeDefined();
+
+    // NaN / float trade cash & jail cards
+    state.properties[1].ownerId = 'p1';
+    const badTradeNaN = applyAction(state, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p1',
+      toPlayerId: 'p2',
+      offerCash: Number.NaN,
+      offerProperties: [1],
+      offerJailCards: 0,
+      requestCash: 0,
+      requestProperties: [],
+      requestJailCards: 0,
+    });
+    expect(badTradeNaN.error).toBeDefined();
+
+    const badTradeFloat = applyAction(state, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p1',
+      toPlayerId: 'p2',
+      offerCash: 100_000.5,
+      offerProperties: [],
+      offerJailCards: 0,
+      requestCash: 0,
+      requestProperties: [],
+      requestJailCards: 0,
+    });
+    expect(badTradeFloat.error).toBeDefined();
+
+    // NaN / float auction bid
+    const rolled = applyAction(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] });
+    const declined = applyAction(rolled.state, { type: 'DECLINE_PROPERTY', playerId: 'p1' });
+    expect(declined.state.phase).toBe('AUCTION');
+    expect(applyAction(declined.state, { type: 'PLACE_BID', playerId: 'p2', amount: Number.NaN }).error).toBeDefined();
+    expect(applyAction(declined.state, { type: 'PLACE_BID', playerId: 'p2', amount: 150_000.5 }).error).toBeDefined();
+  });
+
+  it('DEBT_RESOLUTION allows demolishing a Hotel down to available bankHouses to avoid bankruptcy deadlock', () => {
+    const state = make3PlayerGame();
+    state.properties[1].ownerId = 'p1';
+    state.properties[3].ownerId = 'p1';
+    state.properties[1].houses = 5;
+    state.properties[3].houses = 5;
+    state.bankHouses = 1; // Classic mode needs 4 houses to break a hotel normally
+    state.bankHotels = 10;
+    state.players[0].cash = 100_000;
+    state.phase = 'DEBT_RESOLUTION';
+    state.debt = {
+      debtorId: 'p1',
+      creditorId: 'p2',
+      amount: 1_500_000,
+      reason: 'Sewa',
+      returnPhase: 'TURN_END',
+    };
+
+    const check = canSellHouse(state, 'p1', 1);
+    expect(check.ok).toBe(true);
+
+    // AUTO_LIQUIDATE_DEBT should demolish hotels instead of forcing bankruptcy
+    const res = applyAction(state, { type: 'AUTO_LIQUIDATE_DEBT', playerId: 'p1' });
+    expect(res.error).toBeUndefined();
+    expect(res.state.players[0].bankrupt).toBe(false);
+    expect(res.state.phase).toBe('TURN_END');
+    expect(res.state.bankHouses).toBeGreaterThanOrEqual(0);
+    expect(res.state.bankHotels).toBeGreaterThan(10);
+  });
+
+  it('advanceTurn clears lastCard so previous turn card does not reappear next turn', () => {
+    const state = make3PlayerGame();
+    state.players[0].position = 0;
+    state.danaUmumDeck = ['du_1', ...state.danaUmumDeck.filter((id) => id !== 'du_1')];
+    const r1 = applyAction(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 1] });
+    // Land on Dana Umum -> lastCard populated, finish turn
+    expect(r1.state.lastCard).not.toBeNull();
+    r1.state.phase = 'TURN_END';
+    const r2 = applyAction(r1.state, { type: 'END_TURN', playerId: 'p1' });
+    expect(r2.error).toBeUndefined();
+    expect(r2.state.lastCard).toBeNull();
+  });
+
+  it('DECLARE_BANKRUPTCY to another player credits 50% building resale value to creditor', () => {
+    const state = make3PlayerGame();
+    state.properties[1].ownerId = 'p1';
+    state.properties[3].ownerId = 'p1';
+    state.properties[1].houses = 2; // houseCost 500_000 -> 2 houses = 500_000 resale
+    state.properties[3].houses = 5; // hotel = 5 units -> 1_250_000 resale
+    state.players[0].cash = 50_000;
+    const p2Before = state.players[1].cash;
+    state.phase = 'DEBT_RESOLUTION';
+    state.debt = {
+      debtorId: 'p1',
+      creditorId: 'p2',
+      amount: 5_000_000,
+      reason: 'Sewa',
+      returnPhase: 'TURN_END',
+    };
+
+    const res = applyAction(state, { type: 'DECLARE_BANKRUPTCY', playerId: 'p1' });
+    expect(res.error).toBeUndefined();
+    expect(res.state.players[0].bankrupt).toBe(true);
+    // p2 receives p1's cash (50_000) + 50% resale of 2 houses (500_000) + 50% resale of hotel (1_250_000)
+    expect(res.state.players[1].cash).toBe(p2Before + 50_000 + 500_000 + 1_250_000);
+    expect(res.state.properties[1].houses).toBe(0);
+    expect(res.state.properties[3].houses).toBe(0);
+    expect(res.state.properties[1].ownerId).toBe('p2');
+  });
+
+  it('does not emit RENT_PAID when player lacks cash and enters DEBT_RESOLUTION', () => {
+    const state = make3PlayerGame();
+    state.properties[3].ownerId = 'p2';
+    state.properties[1].ownerId = 'p2';
+    state.properties[3].houses = 5; // rent 4_500_000
+    state.players[0].position = 0;
+    state.players[0].cash = 100_000;
+
+    const res = applyAction(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] });
+    expect(res.state.phase).toBe('DEBT_RESOLUTION');
+    expect(res.events.some((e) => e.type === 'RENT_PAID')).toBe(false);
+  });
+
+  it('honors explicit now: 0 without falling back to Date.now()', () => {
+    const state = make3PlayerGame();
+    const rolled = applyAction(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2], now: 0 });
+    const declined = applyAction(rolled.state, { type: 'DECLINE_PROPERTY', playerId: 'p1', now: 0 });
+    expect(declined.state.auction?.startedAt).toBe(0);
+  });
 });

@@ -8,16 +8,173 @@ interface SocketMeta {
   roomCode?: string;
 }
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isNonEmptyString(v: unknown): v is string {
+  return typeof v === 'string' && v.trim().length > 0;
+}
+
+function isTileIndex(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v < 40;
+}
+
+function isTileIndexArray(v: unknown): v is number[] {
+  return Array.isArray(v) && v.every((item) => isTileIndex(item));
+}
+
+function isNonNegSafeInt(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+}
+
+/**
+ * Validates and rebuilds a client-submitted GameAction using a strict whitelist.
+ * Strips internal/server-only fields (`forcedDice`, `now`) and rejects server-only actions (`RESOLVE_AUCTION`).
+ */
+export function sanitizeClientAction(
+  raw: unknown,
+  expectedPlayerId: string,
+): { action?: GameAction; error?: string } {
+  if (!isRecord(raw) || typeof raw.type !== 'string') {
+    return { error: 'Format aksi tidak valid.' };
+  }
+  if (raw.type === 'RESOLVE_AUCTION') {
+    return { error: 'Aksi ini hanya dapat dijalankan oleh server.' };
+  }
+  if (typeof raw.playerId !== 'string' || raw.playerId !== expectedPlayerId) {
+    return { error: 'Tidak berhak mengirim aksi atas nama pemain lain.' };
+  }
+  const playerId = expectedPlayerId;
+
+  switch (raw.type) {
+    case 'ROLL_DICE':
+      // Intentionally omit forcedDice & now so clients cannot rig rolls or spoof timestamps
+      return { action: { type: 'ROLL_DICE', playerId } };
+    case 'BUY_PROPERTY':
+      return { action: { type: 'BUY_PROPERTY', playerId } };
+    case 'DECLINE_PROPERTY':
+      return { action: { type: 'DECLINE_PROPERTY', playerId } };
+    case 'PLACE_BID':
+      if (!isNonNegSafeInt(raw.amount)) return { error: 'Nominal tawaran tidak valid.' };
+      return { action: { type: 'PLACE_BID', playerId, amount: raw.amount } };
+    case 'PASS_AUCTION':
+      return { action: { type: 'PASS_AUCTION', playerId } };
+    case 'BUILD_HOUSE':
+      if (!isTileIndex(raw.tileIndex)) return { error: 'Indeks petak tidak valid.' };
+      return { action: { type: 'BUILD_HOUSE', playerId, tileIndex: raw.tileIndex } };
+    case 'SELL_HOUSE':
+      if (!isTileIndex(raw.tileIndex)) return { error: 'Indeks petak tidak valid.' };
+      return { action: { type: 'SELL_HOUSE', playerId, tileIndex: raw.tileIndex } };
+    case 'MORTGAGE_PROPERTY':
+      if (!isTileIndex(raw.tileIndex)) return { error: 'Indeks petak tidak valid.' };
+      return { action: { type: 'MORTGAGE_PROPERTY', playerId, tileIndex: raw.tileIndex } };
+    case 'UNMORTGAGE_PROPERTY':
+      if (!isTileIndex(raw.tileIndex)) return { error: 'Indeks petak tidak valid.' };
+      return { action: { type: 'UNMORTGAGE_PROPERTY', playerId, tileIndex: raw.tileIndex } };
+    case 'PAY_JAIL_FINE':
+      return { action: { type: 'PAY_JAIL_FINE', playerId } };
+    case 'USE_JAIL_CARD':
+      return { action: { type: 'USE_JAIL_CARD', playerId } };
+    case 'PROPOSE_TRADE':
+      if (
+        !isNonEmptyString(raw.toPlayerId) ||
+        !isNonNegSafeInt(raw.offerCash) ||
+        !isTileIndexArray(raw.offerProperties) ||
+        !isNonNegSafeInt(raw.offerJailCards) ||
+        !isNonNegSafeInt(raw.requestCash) ||
+        !isTileIndexArray(raw.requestProperties) ||
+        !isNonNegSafeInt(raw.requestJailCards)
+      ) {
+        return { error: 'Data tawaran trade tidak valid.' };
+      }
+      return {
+        action: {
+          type: 'PROPOSE_TRADE',
+          playerId,
+          toPlayerId: raw.toPlayerId,
+          offerCash: raw.offerCash,
+          offerProperties: [...raw.offerProperties],
+          offerJailCards: raw.offerJailCards,
+          requestCash: raw.requestCash,
+          requestProperties: [...raw.requestProperties],
+          requestJailCards: raw.requestJailCards,
+        },
+      };
+    case 'COUNTER_TRADE':
+      if (
+        !isNonNegSafeInt(raw.offerCash) ||
+        !isTileIndexArray(raw.offerProperties) ||
+        !isNonNegSafeInt(raw.offerJailCards) ||
+        !isNonNegSafeInt(raw.requestCash) ||
+        !isTileIndexArray(raw.requestProperties) ||
+        !isNonNegSafeInt(raw.requestJailCards)
+      ) {
+        return { error: 'Data counter-offer tidak valid.' };
+      }
+      return {
+        action: {
+          type: 'COUNTER_TRADE',
+          playerId,
+          offerCash: raw.offerCash,
+          offerProperties: [...raw.offerProperties],
+          offerJailCards: raw.offerJailCards,
+          requestCash: raw.requestCash,
+          requestProperties: [...raw.requestProperties],
+          requestJailCards: raw.requestJailCards,
+        },
+      };
+    case 'ACCEPT_TRADE':
+      return { action: { type: 'ACCEPT_TRADE', playerId } };
+    case 'REJECT_TRADE':
+      return { action: { type: 'REJECT_TRADE', playerId } };
+    case 'PAY_DEBT':
+      return { action: { type: 'PAY_DEBT', playerId } };
+    case 'AUTO_LIQUIDATE_DEBT':
+      return { action: { type: 'AUTO_LIQUIDATE_DEBT', playerId } };
+    case 'DECLARE_BANKRUPTCY':
+      return { action: { type: 'DECLARE_BANKRUPTCY', playerId } };
+    case 'END_TURN':
+      return { action: { type: 'END_TURN', playerId } };
+    default:
+      return { error: 'Jenis aksi tidak dikenal.' };
+  }
+}
+
 export function registerSocketHandlers(io: Server, manager: RoomManager): void {
+  const socketRegistry = new Map<string, { socket: Socket; meta: SocketMeta }>();
+
+  const leaveCurrentRoom = (socket: Socket, meta: SocketMeta): void => {
+    if (!meta.roomCode || !meta.playerId) return;
+    const prevCode = meta.roomCode;
+    const prevPlayerId = meta.playerId;
+    const res = manager.leaveRoom(prevCode, prevPlayerId);
+    socket.leave(prevCode);
+    meta.roomCode = undefined;
+    if (res.closed) {
+      io.to(prevCode).emit('room:closed');
+    } else if (res.room) {
+      io.to(res.room.code).emit('room:updated', res.room);
+      if (res.room.gameState) {
+        io.to(res.room.code).emit('game:state', res.room.gameState);
+      }
+    }
+  };
+
   io.on('connection', (socket: Socket) => {
     const meta: SocketMeta = {};
+    let lastChatAt = 0;
+
+    const registerPlayerSocket = (playerId: string) => {
+      socketRegistry.set(playerId, { socket, meta });
+    };
 
     socket.on(
       'room:create',
       (
         payload: {
-          playerId: string;
-          name: string;
+          playerId?: string;
+          name?: string;
           token?: TokenId;
           mode?: GameMode;
           houseRules?: Partial<HouseRules>;
@@ -25,182 +182,317 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
         },
         cb?: (resp: unknown) => void,
       ) => {
-        const room = manager.createPrivateRoom(
-          { id: payload.playerId, name: payload.name, token: payload.token },
-          { mode: payload.mode, houseRules: payload.houseRules, maxPlayers: payload.maxPlayers },
-        );
-        meta.playerId = payload.playerId;
-        meta.playerName = payload.name;
-        meta.roomCode = room.code;
-        socket.join(room.code);
-        io.to(room.code).emit('room:updated', room);
-        cb?.({ ok: true, room });
+        try {
+          if (!isRecord(payload) || !isNonEmptyString(payload.playerId)) {
+            cb?.({ ok: false, error: 'Payload pembuatan room tidak valid.' });
+            return;
+          }
+          leaveCurrentRoom(socket, meta);
+          const room = manager.createPrivateRoom(
+            { id: payload.playerId, name: typeof payload.name === 'string' ? payload.name : '', token: payload.token },
+            { mode: payload.mode, houseRules: payload.houseRules, maxPlayers: payload.maxPlayers },
+          );
+          const sessionToken = manager.getSessionToken(room.code, payload.playerId);
+          meta.playerId = payload.playerId;
+          meta.playerName = room.players[0]?.name ?? 'Pemain 1';
+          meta.roomCode = room.code;
+          registerPlayerSocket(payload.playerId);
+          socket.join(room.code);
+          io.to(room.code).emit('room:updated', room);
+          cb?.({ ok: true, room, sessionToken });
+        } catch (err) {
+          console.error('[room:create] error:', err);
+          cb?.({ ok: false, error: 'Gagal membuat room.' });
+        }
       },
     );
 
     socket.on(
       'room:join',
       (
-        payload: { code: string; playerId: string; name: string; token?: TokenId },
+        payload: { code?: string; playerId?: string; name?: string; token?: TokenId; sessionToken?: string },
         cb?: (resp: unknown) => void,
       ) => {
-        const res = manager.joinRoomByCode(payload.code, {
-          id: payload.playerId,
-          name: payload.name,
-          token: payload.token,
-        });
-        if (res.error || !res.room) {
-          cb?.({ ok: false, error: res.error });
-          return;
+        try {
+          if (!isRecord(payload) || !isNonEmptyString(payload.code) || !isNonEmptyString(payload.playerId)) {
+            cb?.({ ok: false, error: 'Kode room atau ID pemain tidak valid.' });
+            return;
+          }
+          const targetCode = payload.code.trim().toUpperCase();
+          if (meta.roomCode && meta.roomCode !== targetCode) {
+            leaveCurrentRoom(socket, meta);
+          }
+          const res = manager.joinRoomByCode(targetCode, {
+            id: payload.playerId,
+            name: typeof payload.name === 'string' ? payload.name : '',
+            token: payload.token,
+            sessionToken: typeof payload.sessionToken === 'string' ? payload.sessionToken : undefined,
+          });
+          if (res.error || !res.room) {
+            cb?.({ ok: false, error: res.error });
+            return;
+          }
+          const joinedPlayer = res.room.players.find((p) => p.id === payload.playerId);
+          const sessionToken = manager.getSessionToken(res.room.code, payload.playerId);
+          meta.playerId = payload.playerId;
+          meta.playerName = joinedPlayer?.name ?? 'Pemain';
+          meta.roomCode = res.room.code;
+          registerPlayerSocket(payload.playerId);
+          socket.join(res.room.code);
+          io.to(res.room.code).emit('room:updated', res.room);
+          cb?.({ ok: true, room: res.room, sessionToken });
+        } catch (err) {
+          console.error('[room:join] error:', err);
+          cb?.({ ok: false, error: 'Gagal bergabung ke room.' });
         }
-        meta.playerId = payload.playerId;
-        meta.playerName = payload.name;
-        meta.roomCode = res.room.code;
-        socket.join(res.room.code);
-        io.to(res.room.code).emit('room:updated', res.room);
-        cb?.({ ok: true, room: res.room });
       },
     );
 
     socket.on(
       'room:quickmatch',
       (
-        payload: { playerId: string; name: string; token?: TokenId; mode: GameMode },
+        payload: { playerId?: string; name?: string; token?: TokenId; mode?: GameMode },
         cb?: (resp: unknown) => void,
       ) => {
-        const room = manager.enqueueQuickMatch(
-          { id: payload.playerId, name: payload.name, token: payload.token },
-          payload.mode,
-        );
-        meta.playerId = payload.playerId;
-        meta.playerName = payload.name;
-        meta.roomCode = room.code;
-        socket.join(room.code);
-        io.to(room.code).emit('room:updated', room);
-        cb?.({ ok: true, room });
+        try {
+          if (!isRecord(payload) || !isNonEmptyString(payload.playerId)) {
+            cb?.({ ok: false, error: 'Payload Quick Match tidak valid.' });
+            return;
+          }
+          leaveCurrentRoom(socket, meta);
+          const room = manager.enqueueQuickMatch(
+            { id: payload.playerId, name: typeof payload.name === 'string' ? payload.name : '', token: payload.token },
+            payload.mode ?? 'classic',
+          );
+          const joinedPlayer = room.players.find((p) => p.id === payload.playerId);
+          const sessionToken = manager.getSessionToken(room.code, payload.playerId);
+          meta.playerId = payload.playerId;
+          meta.playerName = joinedPlayer?.name ?? 'Pemain';
+          meta.roomCode = room.code;
+          registerPlayerSocket(payload.playerId);
+          socket.join(room.code);
+          io.to(room.code).emit('room:updated', room);
+          cb?.({ ok: true, room, sessionToken });
+        } catch (err) {
+          console.error('[room:quickmatch] error:', err);
+          cb?.({ ok: false, error: 'Gagal masuk antrean Quick Match.' });
+        }
       },
     );
 
     socket.on(
       'room:updateConfig',
       (
-        payload: { code: string; mode?: GameMode; houseRules?: Partial<HouseRules>; maxPlayers?: number },
+        payload: { code?: string; mode?: GameMode; houseRules?: Partial<HouseRules>; maxPlayers?: number },
         cb?: (resp: unknown) => void,
       ) => {
-        if (!meta.playerId) return cb?.({ ok: false, error: 'Belum terautentikasi.' });
-        const res = manager.updateConfig(payload.code, meta.playerId, payload);
-        if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
-        io.to(res.room.code).emit('room:updated', res.room);
-        cb?.({ ok: true, room: res.room });
+        try {
+          if (!meta.playerId || !meta.roomCode) return cb?.({ ok: false, error: 'Belum terautentikasi.' });
+          if (!isRecord(payload) || !isNonEmptyString(payload.code) || payload.code.toUpperCase() !== meta.roomCode) {
+            return cb?.({ ok: false, error: 'Kode room tidak sesuai.' });
+          }
+          const res = manager.updateConfig(meta.roomCode, meta.playerId, payload);
+          if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
+          io.to(res.room.code).emit('room:updated', res.room);
+          cb?.({ ok: true, room: res.room });
+        } catch (err) {
+          console.error('[room:updateConfig] error:', err);
+          cb?.({ ok: false, error: 'Gagal memperbarui pengaturan room.' });
+        }
       },
     );
 
     socket.on(
       'room:addAI',
-      (payload: { code: string; difficulty?: AIDifficulty }, cb?: (resp: unknown) => void) => {
-        if (!meta.playerId) return cb?.({ ok: false, error: 'Belum terautentikasi.' });
-        const res = manager.addAI(payload.code, meta.playerId, payload.difficulty);
-        if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
-        io.to(res.room.code).emit('room:updated', res.room);
-        cb?.({ ok: true, room: res.room });
+      (payload: { code?: string; difficulty?: AIDifficulty }, cb?: (resp: unknown) => void) => {
+        try {
+          if (!meta.playerId || !meta.roomCode) return cb?.({ ok: false, error: 'Belum terautentikasi.' });
+          if (!isRecord(payload) || !isNonEmptyString(payload.code) || payload.code.toUpperCase() !== meta.roomCode) {
+            return cb?.({ ok: false, error: 'Kode room tidak sesuai.' });
+          }
+          const res = manager.addAI(meta.roomCode, meta.playerId, payload.difficulty);
+          if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
+          io.to(res.room.code).emit('room:updated', res.room);
+          cb?.({ ok: true, room: res.room });
+        } catch (err) {
+          console.error('[room:addAI] error:', err);
+          cb?.({ ok: false, error: 'Gagal menambahkan AI.' });
+        }
       },
     );
 
     socket.on(
       'room:removePlayer',
-      (payload: { code: string; targetId: string }, cb?: (resp: unknown) => void) => {
-        if (!meta.playerId) return cb?.({ ok: false, error: 'Belum terautentikasi.' });
-        const res = manager.removePlayer(payload.code, meta.playerId, payload.targetId);
-        if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
-        io.to(res.room.code).emit('room:updated', res.room);
-        cb?.({ ok: true, room: res.room });
+      (payload: { code?: string; targetId?: string }, cb?: (resp: unknown) => void) => {
+        try {
+          if (!meta.playerId || !meta.roomCode) return cb?.({ ok: false, error: 'Belum terautentikasi.' });
+          if (
+            !isRecord(payload) ||
+            !isNonEmptyString(payload.code) ||
+            !isNonEmptyString(payload.targetId) ||
+            payload.code.toUpperCase() !== meta.roomCode
+          ) {
+            return cb?.({ ok: false, error: 'Payload tidak valid.' });
+          }
+          const res = manager.removePlayer(meta.roomCode, meta.playerId, payload.targetId);
+          if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
+
+          // Evict kicked player's socket from the room and notify them
+          const targetEntry = socketRegistry.get(payload.targetId);
+          if (targetEntry && targetEntry.meta.roomCode === res.room.code) {
+            targetEntry.socket.leave(res.room.code);
+            targetEntry.meta.roomCode = undefined;
+            targetEntry.socket.emit('room:kicked', { code: res.room.code });
+          }
+
+          io.to(res.room.code).emit('room:updated', res.room);
+          cb?.({ ok: true, room: res.room });
+        } catch (err) {
+          console.error('[room:removePlayer] error:', err);
+          cb?.({ ok: false, error: 'Gagal mengeluarkan pemain.' });
+        }
       },
     );
 
-    socket.on('room:start', (payload: { code: string }, cb?: (resp: unknown) => void) => {
-      if (!meta.playerId) return cb?.({ ok: false, error: 'Belum terautentikasi.' });
-      const res = manager.startMatch(payload.code, meta.playerId);
-      if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
-      io.to(res.room.code).emit('room:updated', res.room);
-      if (res.room.gameState) {
-        io.to(res.room.code).emit('game:state', res.room.gameState);
-      }
-      cb?.({ ok: true, room: res.room });
-    });
-
-    socket.on('room:reconnect', (payload: { code: string; playerId: string }, cb?: (resp: unknown) => void) => {
-      const res = manager.handleReconnect(payload.code, payload.playerId);
-      if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
-      meta.playerId = payload.playerId;
-      meta.roomCode = res.room.code;
-      socket.join(res.room.code);
-      io.to(res.room.code).emit('room:updated', res.room);
-      if (res.room.gameState) socket.emit('game:state', res.room.gameState);
-      cb?.({ ok: true, room: res.room });
-    });
-
-    socket.on('room:leave', (payload: { code: string }) => {
-      if (!meta.playerId) return;
-      const res = manager.leaveRoom(payload.code, meta.playerId);
-      socket.leave(payload.code.toUpperCase());
-      meta.roomCode = undefined;
-      if (res.closed) {
-        io.to(payload.code.toUpperCase()).emit('room:closed');
-      } else if (res.room) {
+    socket.on('room:start', (payload: { code?: string }, cb?: (resp: unknown) => void) => {
+      try {
+        if (!meta.playerId || !meta.roomCode) return cb?.({ ok: false, error: 'Belum terautentikasi.' });
+        if (!isRecord(payload) || !isNonEmptyString(payload.code) || payload.code.toUpperCase() !== meta.roomCode) {
+          return cb?.({ ok: false, error: 'Kode room tidak sesuai.' });
+        }
+        const res = manager.startMatch(meta.roomCode, meta.playerId);
+        if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
         io.to(res.room.code).emit('room:updated', res.room);
+        if (res.room.gameState) {
+          io.to(res.room.code).emit('game:state', res.room.gameState);
+        }
+        cb?.({ ok: true, room: res.room });
+      } catch (err) {
+        console.error('[room:start] error:', err);
+        cb?.({ ok: false, error: 'Gagal memulai permainan.' });
       }
     });
 
-    socket.on('game:action', (payload: { code: string; action: GameAction }, cb?: (resp: unknown) => void) => {
-      if (!meta.playerId || !meta.roomCode) {
-        const err = 'Belum tergabung dalam room.';
-        socket.emit('game:error', err);
-        cb?.({ ok: false, error: err });
-        return;
+    socket.on(
+      'room:reconnect',
+      (payload: { code?: string; playerId?: string; sessionToken?: string }, cb?: (resp: unknown) => void) => {
+        try {
+          if (!isRecord(payload) || !isNonEmptyString(payload.code) || !isNonEmptyString(payload.playerId)) {
+            return cb?.({ ok: false, error: 'Payload reconnect tidak valid.' });
+          }
+          const targetCode = payload.code.trim().toUpperCase();
+          if (meta.roomCode && meta.roomCode !== targetCode) {
+            leaveCurrentRoom(socket, meta);
+          }
+          const token = typeof payload.sessionToken === 'string' ? payload.sessionToken : '';
+          const res = manager.handleReconnect(targetCode, payload.playerId, Date.now(), token);
+          if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
+          const rp = res.room.players.find((p) => p.id === payload.playerId);
+          meta.playerId = payload.playerId;
+          meta.playerName = rp?.name ?? meta.playerName ?? 'Pemain';
+          meta.roomCode = res.room.code;
+          registerPlayerSocket(payload.playerId);
+          socket.join(res.room.code);
+          io.to(res.room.code).emit('room:updated', res.room);
+          if (res.room.gameState) io.to(res.room.code).emit('game:state', res.room.gameState);
+          cb?.({ ok: true, room: res.room });
+        } catch (err) {
+          console.error('[room:reconnect] error:', err);
+          cb?.({ ok: false, error: 'Gagal menyambung ulang ke room.' });
+        }
+      },
+    );
+
+    socket.on('room:leave', (payload: { code?: string }) => {
+      try {
+        if (!meta.playerId || !meta.roomCode) return;
+        if (!isRecord(payload) || !isNonEmptyString(payload.code)) return;
+        if (payload.code.trim().toUpperCase() !== meta.roomCode) return;
+        leaveCurrentRoom(socket, meta);
+      } catch (err) {
+        console.error('[room:leave] error:', err);
       }
-      if (!payload?.code || payload.code.toUpperCase() !== meta.roomCode) {
-        const err = 'Kode room tidak sesuai dengan sesi Anda.';
-        socket.emit('game:error', err);
-        cb?.({ ok: false, error: err });
-        return;
-      }
-      if (!payload?.action || !('playerId' in payload.action) || payload.action.playerId !== meta.playerId) {
-        const err = 'Tidak berhak mengirim aksi atas nama pemain lain.';
-        socket.emit('game:error', err);
-        cb?.({ ok: false, error: err });
-        return;
-      }
-      const res = manager.submitAction(meta.roomCode, payload.action);
-      if (res.error || !res.room || !res.result) {
-        socket.emit('game:error', res.error ?? 'Aksi tidak valid.');
-        cb?.({ ok: false, error: res.error });
-        return;
-      }
-      io.to(res.room.code).emit('game:events', res.result.events);
-      io.to(res.room.code).emit('game:state', res.result.state);
-      io.to(res.room.code).emit('room:updated', res.room);
-      cb?.({ ok: true });
     });
 
-    socket.on('chat:send', (payload: { code: string; text: string; isEmote?: boolean }) => {
-      if (!meta.playerId || !payload.text.trim()) return;
-      const msg: ChatMessage = {
-        id: `msg_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-        senderId: meta.playerId,
-        senderName: meta.playerName ?? 'Pemain',
-        text: payload.text.trim().slice(0, 140),
-        isEmote: payload.isEmote,
-        timestamp: Date.now(),
-      };
-      io.to(payload.code.toUpperCase()).emit('chat:message', msg);
+    socket.on('game:action', (payload: { code?: string; action?: unknown }, cb?: (resp: unknown) => void) => {
+      try {
+        if (!meta.playerId || !meta.roomCode) {
+          const err = 'Belum tergabung dalam room.';
+          socket.emit('game:error', err);
+          cb?.({ ok: false, error: err });
+          return;
+        }
+        if (!isRecord(payload) || !isNonEmptyString(payload.code) || payload.code.toUpperCase() !== meta.roomCode) {
+          const err = 'Kode room tidak sesuai dengan sesi Anda.';
+          socket.emit('game:error', err);
+          cb?.({ ok: false, error: err });
+          return;
+        }
+        const sanitized = sanitizeClientAction(payload.action, meta.playerId);
+        if (sanitized.error || !sanitized.action) {
+          const err = sanitized.error ?? 'Aksi tidak valid.';
+          socket.emit('game:error', err);
+          cb?.({ ok: false, error: err });
+          return;
+        }
+        const res = manager.submitAction(meta.roomCode, sanitized.action);
+        if (res.error || !res.room || !res.result) {
+          socket.emit('game:error', res.error ?? 'Aksi tidak valid.');
+          cb?.({ ok: false, error: res.error });
+          return;
+        }
+        io.to(res.room.code).emit('game:events', res.result.events);
+        io.to(res.room.code).emit('game:state', res.result.state);
+        io.to(res.room.code).emit('room:updated', res.room);
+        cb?.({ ok: true });
+      } catch (err) {
+        console.error('[game:action] error:', err);
+        socket.emit('game:error', 'Terjadi kesalahan saat memproses aksi.');
+        cb?.({ ok: false, error: 'Terjadi kesalahan saat memproses aksi.' });
+      }
+    });
+
+    socket.on('chat:send', (payload: { code?: string; text?: string; isEmote?: boolean }) => {
+      try {
+        if (!meta.playerId || !meta.roomCode) return;
+        if (!isRecord(payload) || !isNonEmptyString(payload.code) || !isNonEmptyString(payload.text)) return;
+        if (payload.code.trim().toUpperCase() !== meta.roomCode) return;
+
+        // Basic anti-spam rate limit (max 1 chat message per 350ms)
+        const now = Date.now();
+        if (now - lastChatAt < 350) return;
+        lastChatAt = now;
+
+        const msg: ChatMessage = {
+          id: `msg_${now}_${Math.floor(Math.random() * 1000)}`,
+          senderId: meta.playerId,
+          senderName: meta.playerName ?? 'Pemain',
+          text: payload.text.trim().slice(0, 140),
+          isEmote: Boolean(payload.isEmote),
+          timestamp: now,
+        };
+        io.to(meta.roomCode).emit('chat:message', msg);
+      } catch (err) {
+        console.error('[chat:send] error:', err);
+      }
     });
 
     socket.on('disconnect', () => {
-      if (meta.roomCode && meta.playerId) {
-        const room = manager.handleDisconnect(meta.roomCode, meta.playerId);
-        if (room) {
-          io.to(room.code).emit('room:updated', room);
+      try {
+        if (meta.playerId && socketRegistry.get(meta.playerId)?.socket === socket) {
+          socketRegistry.delete(meta.playerId);
         }
+        if (meta.roomCode && meta.playerId) {
+          const room = manager.handleDisconnect(meta.roomCode, meta.playerId);
+          if (room) {
+            io.to(room.code).emit('room:updated', room);
+            if (room.gameState) {
+              io.to(room.code).emit('game:state', room.gameState);
+            }
+          }
+        }
+      } catch (err) {
+        console.error('[disconnect] error:', err);
       }
     });
   });

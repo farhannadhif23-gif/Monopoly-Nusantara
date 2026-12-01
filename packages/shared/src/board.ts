@@ -301,6 +301,10 @@ export function isOwnableTile(tile: TileDef): boolean {
   return tile.type === 'property' || tile.type === 'transport' || tile.type === 'utility';
 }
 
+export function getUnmortgageCost(price: number): number {
+  return Math.ceil((price * 55) / 100);
+}
+
 export function formatRupiah(amount: number, compact = true): string {
   const sign = amount < 0 ? '-' : '';
   const abs = Math.abs(amount);

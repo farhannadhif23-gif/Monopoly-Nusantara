@@ -4,7 +4,7 @@
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0F172A",
-  "theme_color": "#0F172A",
+  "background_color": "#0C1917",
+  "theme_color": "#0C1917",
   "description": "Game Monopoli 3D bertema Indonesia dengan mabar online, AI 3 level, Quick Mode, dan House Rules."
 }

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
@@ -5,6 +6,7 @@ import {
   canBuildHouse,
   canSellHouse,
   formatRupiah,
+  getUnmortgageCost,
   ownsFullColorGroup,
 } from '@monopoli/shared';
 import { Home, Minus, Plus, X } from 'lucide-react';
@@ -12,6 +14,16 @@ import { useGameStore } from '../store/gameStore';
 
 export function ManagePropertiesModal() {
   const { gameState, showManageModal, setShowManageModal, dispatchAction } = useGameStore();
+
+  useEffect(() => {
+    if (!showManageModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowManageModal(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showManageModal, setShowManageModal]);
+
   if (!showManageModal || !gameState) return null;
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
@@ -20,7 +32,12 @@ export function ManagePropertiesModal() {
     .sort((a, b) => a.tileIndex - b.tileIndex);
 
   return (
-    <div className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Kelola Properti"
+      className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-lg max-h-[85vh] bg-[#132623] border border-amber-400/30 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in">
         <div className="p-4 border-b border-white/10 flex items-center justify-between">
           <div>
@@ -53,7 +70,7 @@ export function ManagePropertiesModal() {
               tile.group && COLOR_GROUP_TILES[tile.group].some((idx) => (gameState.properties[idx]?.houses ?? 0) > 0),
             );
             const mortgageVal = Math.floor((tile.price ?? 0) * 0.5);
-            const unmortgageCost = Math.ceil((tile.price ?? 0) * 0.55);
+            const unmortgageCost = getUnmortgageCost(tile.price ?? 0);
 
             return (
               <div
@@ -94,6 +111,7 @@ export function ManagePropertiesModal() {
                         <button
                           type="button"
                           disabled={!sellCheck.ok}
+                          aria-label={`Jual bangunan di ${tile.name}`}
                           onClick={() =>
                             dispatchAction({ type: 'SELL_HOUSE', playerId: currentPlayer.id, tileIndex: prop.tileIndex })
                           }
@@ -105,6 +123,7 @@ export function ManagePropertiesModal() {
                         <button
                           type="button"
                           disabled={!buildCheck.ok}
+                          aria-label={`Bangun rumah atau hotel di ${tile.name}`}
                           onClick={() =>
                             dispatchAction({ type: 'BUILD_HOUSE', playerId: currentPlayer.id, tileIndex: prop.tileIndex })
                           }

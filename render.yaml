@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: monopoli-nusantara
+    runtime: docker
+    plan: free
+    dockerfilePath: ./apps/server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production

@@ -27,6 +27,18 @@ export function TradeModal() {
   };
 
   useEffect(() => {
+    if (!showTradeModal && !counterMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        resetBuilder();
+        setShowTradeModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showTradeModal, counterMode, setShowTradeModal]);
+
+  useEffect(() => {
     if (!showTradeModal && gameState?.phase !== 'TRADE_PENDING') {
       resetBuilder();
     }
@@ -61,7 +73,12 @@ export function TradeModal() {
     };
 
     return (
-      <div className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tawaran Trade Masuk"
+        className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      >
         <div className="w-full max-w-md bg-[#132623] border border-amber-400/40 rounded-3xl p-5 space-y-4 shadow-2xl animate-pop-in">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-amber-300 font-display text-lg font-bold">
@@ -209,7 +226,12 @@ export function TradeModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isCountering ? 'Tawar Balik Trade' : 'Ajukan Trade'}
+      className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-lg max-h-[88vh] bg-[#132623] border border-amber-400/25 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in">
         <div className="p-4 border-b border-white/10 flex items-center justify-between">
           <h3 className="font-display text-lg font-bold text-amber-300">
@@ -238,6 +260,7 @@ export function TradeModal() {
                   type="button"
                   onClick={() => {
                     setTargetId(o.id);
+                    setRequestCash(0);
                     setRequestProps([]);
                     setRequestJailCards(0);
                   }}
@@ -295,7 +318,7 @@ export function TradeModal() {
               {actor.freeJailCards > 0 && (
                 <button
                   type="button"
-                  onClick={() => setOfferJailCards((c) => (c > 0 ? 0 : 1))}
+                  onClick={() => setOfferJailCards((c) => (c + 1) % (actor.freeJailCards + 1))}
                   className={`w-full py-1.5 px-2 rounded-lg border text-[11px] font-semibold ${
                     offerJailCards > 0
                       ? 'bg-amber-400/20 border-amber-400 text-amber-200'
@@ -374,7 +397,9 @@ export function TradeModal() {
               {(targetPlayer?.freeJailCards ?? 0) > 0 && (
                 <button
                   type="button"
-                  onClick={() => setRequestJailCards((c) => (c > 0 ? 0 : 1))}
+                  onClick={() =>
+                    setRequestJailCards((c) => (c + 1) % ((targetPlayer?.freeJailCards ?? 0) + 1))
+                  }
                   className={`w-full py-1.5 px-2 rounded-lg border text-[11px] font-semibold ${
                     requestJailCards > 0
                       ? 'bg-emerald-400/20 border-emerald-400 text-emerald-200'

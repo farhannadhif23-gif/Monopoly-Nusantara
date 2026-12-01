@@ -9,7 +9,12 @@ export function GameOverModal() {
   const winner = gameState.players.find((p) => p.id === gameState.winnerId);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Permainan Selesai"
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-md bg-[#132623] border border-amber-400/50 rounded-3xl p-6 text-center space-y-5 shadow-2xl animate-pop-in">
         <div className="mx-auto w-16 h-16 rounded-full bg-amber-400/20 border border-amber-400 flex items-center justify-center text-amber-300">
           <Trophy className="w-8 h-8" />

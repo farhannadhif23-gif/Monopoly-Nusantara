@@ -48,11 +48,21 @@ npx cap open ios
 
 ---
 
-## 3. Deploy Server Multiplayer Online (`apps/server`)
+## 3. Deploy 1-Link Siap Mabar (Render / Railway — Web 3D + Server Sekaligus)
 
-`apps/server/Dockerfile` sudah siap deploy ke **Render**, **Railway**, atau **Fly.io**:
-- **Render / Railway:** Hubungkan repo, pilih root directory proyek dan arahkan Dockerfile ke `apps/server/Dockerfile`, port `3001`, health check `/health`.
-- Setelah live, masukkan URL HTTPS server tersebut ke `VITE_SERVER_URL` sebelum build mobile atau langsung di kolom **URL Server Multiplayer** pada menu **Mabar Online**.
+`apps/server/Dockerfile` membangun **Web 3D (`apps/mobile/dist`) + Server Multiplayer (`apps/server`)** dalam 1 container sehingga cukup 1 URL publik (mis. `https://monopoli-nusantara.onrender.com`) — teman tinggal buka link di browser HP lalu langsung klik **Mabar Online** tanpa perlu mengetik URL server secara manual.
+
+### Deploy Cepat di Render (Gratis via `render.yaml`)
+1. Buka [dashboard.render.com](https://dashboard.render.com) → **New +** → **Blueprint**.
+2. Pilih repository GitHub `Monopoly-Nusantara` → Render otomatis membaca `render.yaml`.
+3. Klik **Apply** → tunggu build selesai (~3–5 menit) → bagikan URL `https://*.onrender.com` ke teman untuk langsung mabar!
+
+### Deploy Cepat di Railway (via `railway.json`)
+1. Buka [railway.app](https://railway.app) → **New Project** → **Deploy from GitHub repo** → pilih `Monopoly-Nusantara`.
+2. Railway otomatis memakai `railway.json` & `apps/server/Dockerfile` dengan health check `/health`.
+3. Di tab **Settings → Networking**, klik **Generate Domain** lalu bagikan URL HTTPS tersebut ke teman.
+
+*(Jika kamu juga membuat APK Android Capacitor, cukup masukkan URL HTTPS Render/Railway tersebut ke `VITE_SERVER_URL` saat build mobile atau langsung di kolom **URL Server Multiplayer** pada menu **Mabar Online**.)*
 
 ---
 

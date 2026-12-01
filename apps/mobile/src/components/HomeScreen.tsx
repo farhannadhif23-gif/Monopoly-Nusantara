@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TOKEN_DEFS, type TokenId } from '@monopoli/shared';
 import { BookOpen, Globe, Play, RotateCcw, Sparkles, User, Users, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
@@ -17,6 +17,15 @@ const TOKEN_BADGE: Record<TokenId, string> = {
 export function HomeScreen() {
   const { profile, setProfile, openLobby, savedMatch, resumeSavedMatch } = useGameStore();
   const [showGuide, setShowGuide] = useState(false);
+
+  useEffect(() => {
+    if (!showGuide) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowGuide(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showGuide]);
 
   const selectedToken = TOKEN_DEFS.find((t) => t.id === profile.token) ?? TOKEN_DEFS[0];
 
@@ -162,7 +171,12 @@ export function HomeScreen() {
 
       {/* Quick Rules & Guide Modal */}
       {showGuide && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Panduan Monopoli Nusantara"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-md max-h-[85vh] bg-[#132623] border border-amber-400/35 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in">
             <div className="p-4 border-b border-white/10 flex items-center justify-between">
               <h2 className="font-display text-lg font-bold text-amber-300">Panduan Monopoli Nusantara</h2>

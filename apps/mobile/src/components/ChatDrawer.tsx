@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Send, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
@@ -7,6 +7,15 @@ const QUICK_EMOTES = ['🔥 Mantap!', '😂 Ampun Bang!', '🤝 Ayo Deal!', '�
 export function ChatDrawer() {
   const { showChatDrawer, setShowChatDrawer, chatMessages, sendChat } = useGameStore();
   const [text, setText] = useState('');
+
+  useEffect(() => {
+    if (!showChatDrawer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowChatDrawer(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showChatDrawer, setShowChatDrawer]);
 
   if (!showChatDrawer) return null;
 
@@ -17,7 +26,12 @@ export function ChatDrawer() {
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex justify-end">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Obrolan Room"
+      className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex justify-end"
+    >
       <div className="w-full max-w-xs h-full bg-[#132623] border-l border-amber-400/20 flex flex-col safe-pad animate-pop-in">
         <div className="p-3.5 border-b border-white/10 flex items-center justify-between">
           <span className="font-display font-bold text-sm text-amber-300">Obrolan Room</span>

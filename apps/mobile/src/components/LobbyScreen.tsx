@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { TOKEN_DEFS, type AIDifficulty, type GameMode, type HouseRules, type RoomState } from '@monopoli/shared';
+import { TOKEN_DEFS, type AIDifficulty, type GameMode, type HouseRules } from '@monopoli/shared';
 import { ArrowLeft, Bot, Copy, Play, Plus, RefreshCw, Trash2, Users, Wifi } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
+
+interface PublicRoomSummary {
+  code: string;
+  mode: GameMode;
+  status: string;
+  playerCount?: number;
+  players?: unknown[];
+  maxPlayers: number;
+  hostName?: string;
+}
 
 const HOUSE_RULE_LABELS: Array<{ key: keyof HouseRules; label: string; desc: string }> = [
   { key: 'freeParkingPot', label: 'Dana Parkir Bebas', desc: 'Pajak & denda terkumpul di Parkir Bebas' },
@@ -33,11 +43,11 @@ export function LobbyScreen() {
     removeOnlinePlayer,
     startOnlineMatch,
     goHome,
-    toast,
+    setToast,
   } = useGameStore();
 
   const [joinCode, setJoinCode] = useState('');
-  const [publicRooms, setPublicRooms] = useState<RoomState[]>([]);
+  const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
   const [loadingPublic, setLoadingPublic] = useState(false);
 
   const fetchPublicRooms = useCallback(async () => {
@@ -46,7 +56,7 @@ export function LobbyScreen() {
       const base = serverUrl.replace(/\/+$/, '');
       const res = await fetch(`${base}/rooms/public`);
       if (res.ok) {
-        const data = (await res.json()) as { rooms?: RoomState[] };
+        const data = (await res.json()) as { rooms?: PublicRoomSummary[] };
         setPublicRooms(data.rooms ?? []);
       }
     } catch {
@@ -122,12 +132,6 @@ export function LobbyScreen() {
           </div>
         </div>
 
-        {toast && (
-          <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-medium">
-            {toast}
-          </div>
-        )}
-
         {/* Online Entry Panel (when not yet in a room) */}
         {playType === 'online' && !room && (
           <div className="bg-[#132623] border border-amber-400/20 rounded-2xl p-4 space-y-4 shadow-xl">
@@ -190,7 +194,7 @@ export function LobbyScreen() {
                   onClick={() => void fetchPublicRooms()}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0C1917] hover:bg-[#19332F] border border-white/10 text-[11px] font-semibold"
                 >
-                  <RefreshCw className={`w-3 h-3 ${loadingPublic ? 'animate-spin' : ''}`} /> Segarkan
+                  <RefreshCw className={`w-3 h-3 ${loadingPublic ? 'motion-safe:animate-spin' : ''}`} /> Segarkan
                 </button>
               </div>
               {publicRooms.length === 0 ? (
@@ -199,26 +203,30 @@ export function LobbyScreen() {
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-36 overflow-y-auto">
-                  {publicRooms.map((r) => (
-                    <div
-                      key={r.code}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#0C1917]/80 border border-white/10 text-xs"
-                    >
-                      <div>
-                        <span className="font-mono font-bold text-amber-300">{r.code}</span>
-                        <span className="text-slate-400 ml-2">
-                          {r.mode === 'quick' ? 'Quick' : 'Klasik'} • {r.players.length}/{r.maxPlayers} pemain
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => joinRoomByCode(r.code)}
-                        className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-[11px]"
+                  {publicRooms.map((r) => {
+                    const count = r.playerCount ?? r.players?.length ?? 0;
+                    return (
+                      <div
+                        key={r.code}
+                        className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#0C1917]/80 border border-white/10 text-xs"
                       >
-                        Gabung
-                      </button>
-                    </div>
-                  ))}
+                        <div>
+                          <span className="font-mono font-bold text-amber-300">{r.code}</span>
+                          <span className="text-slate-400 ml-2">
+                            {r.mode === 'quick' ? 'Quick' : 'Klasik'} • {count}/{r.maxPlayers} pemain
+                            {r.hostName ? ` • ${r.hostName}` : ''}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => joinRoomByCode(r.code)}
+                          className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-[11px]"
+                        >
+                          Gabung
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -235,7 +243,16 @@ export function LobbyScreen() {
               </div>
               <button
                 type="button"
-                onClick={() => navigator.clipboard?.writeText(room.code)}
+                onClick={() => {
+                  const clip = navigator.clipboard?.writeText(room.code);
+                  if (clip) {
+                    clip
+                      .then(() => setToast(`Kode room ${room.code} disalin!`))
+                      .catch(() => setToast(`Salin manual kode room: ${room.code}`));
+                  } else {
+                    setToast(`Salin manual kode room: ${room.code}`);
+                  }
+                }}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0C1917] hover:bg-[#19332F] border border-white/10 text-xs font-semibold"
               >
                 <Copy className="w-3.5 h-3.5" /> Salin Kode
