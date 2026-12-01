@@ -331,6 +331,13 @@ export interface AtomicGameUpdate {
   room?: RoomState;
 }
 
+export interface PlayerPresenceEvent {
+  playerId: string;
+  playerName: string;
+  status: 'offline' | 'online';
+  timestamp: number;
+}
+
 export const DEFAULT_HOUSE_RULES: HouseRules = {
   freeParkingPot: false,
   doubleStartBonus: false,

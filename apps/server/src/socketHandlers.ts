@@ -1,5 +1,13 @@
 import type { Server, Socket } from 'socket.io';
-import type { AIDifficulty, ChatMessage, GameAction, GameMode, HouseRules, TokenId } from '@monopoli/shared';
+import type {
+  AIDifficulty,
+  ChatMessage,
+  GameAction,
+  GameMode,
+  HouseRules,
+  PlayerPresenceEvent,
+  TokenId,
+} from '@monopoli/shared';
 import type { RoomManager } from './roomManager.js';
 
 interface SocketMeta {
@@ -244,13 +252,31 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
           }
           const joinedPlayer = res.room.players.find((p) => p.id === payload.playerId);
           const sessionToken = manager.getSessionToken(res.room.code, payload.playerId);
+          const seq = manager.getStateSeq(res.room.code);
           meta.playerId = payload.playerId;
           meta.playerName = joinedPlayer?.name ?? 'Pemain';
           meta.roomCode = res.room.code;
           registerPlayerSocket(payload.playerId);
           socket.join(res.room.code);
           io.to(res.room.code).emit('room:updated', res.room);
-          cb?.({ ok: true, room: res.room, sessionToken });
+          if (res.room.gameState) {
+            io.to(res.room.code).emit('game:update', {
+              seq,
+              state: res.room.gameState,
+              events: [],
+              room: res.room,
+            });
+          }
+          if (res.reconnected) {
+            const presence: PlayerPresenceEvent = {
+              playerId: payload.playerId,
+              playerName: meta.playerName,
+              status: 'online',
+              timestamp: Date.now(),
+            };
+            io.to(res.room.code).emit('player:presence', presence);
+          }
+          cb?.({ ok: true, room: res.room, sessionToken, seq });
         } catch (err) {
           console.error('[room:join] error:', err);
           cb?.({ ok: false, error: 'Gagal bergabung ke room.' });
@@ -403,6 +429,7 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
           const res = manager.handleReconnect(targetCode, payload.playerId, Date.now(), token);
           if (res.error || !res.room) return cb?.({ ok: false, error: res.error });
           const rp = res.room.players.find((p) => p.id === payload.playerId);
+          const seq = manager.getStateSeq(res.room.code);
           meta.playerId = payload.playerId;
           meta.playerName = rp?.name ?? meta.playerName ?? 'Pemain';
           meta.roomCode = res.room.code;
@@ -411,13 +438,22 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
           io.to(res.room.code).emit('room:updated', res.room);
           if (res.room.gameState) {
             io.to(res.room.code).emit('game:update', {
-              seq: manager.getStateSeq(res.room.code),
+              seq,
               state: res.room.gameState,
               events: [],
               room: res.room,
             });
           }
-          cb?.({ ok: true, room: res.room });
+          if (res.reconnected) {
+            const presence: PlayerPresenceEvent = {
+              playerId: payload.playerId,
+              playerName: meta.playerName,
+              status: 'online',
+              timestamp: Date.now(),
+            };
+            io.to(res.room.code).emit('player:presence', presence);
+          }
+          cb?.({ ok: true, room: res.room, seq });
         } catch (err) {
           console.error('[room:reconnect] error:', err);
           cb?.({ ok: false, error: 'Gagal menyambung ulang ke room.' });
@@ -538,12 +574,22 @@ export function registerSocketHandlers(io: Server, manager: RoomManager): void {
 
     socket.on('disconnect', () => {
       try {
-        if (meta.playerId && socketRegistry.get(meta.playerId)?.socket === socket) {
+        const activeEntry = meta.playerId ? socketRegistry.get(meta.playerId) : undefined;
+        const isCurrentSocket = !activeEntry || activeEntry.socket === socket;
+        if (meta.playerId && activeEntry?.socket === socket) {
           socketRegistry.delete(meta.playerId);
         }
-        if (meta.roomCode && meta.playerId) {
+        if (isCurrentSocket && meta.roomCode && meta.playerId) {
           const room = manager.handleDisconnect(meta.roomCode, meta.playerId);
           if (room) {
+            const disconnectedPlayer = room.players.find((p) => p.id === meta.playerId);
+            const presence: PlayerPresenceEvent = {
+              playerId: meta.playerId,
+              playerName: disconnectedPlayer?.name ?? meta.playerName ?? 'Pemain',
+              status: 'offline',
+              timestamp: Date.now(),
+            };
+            io.to(room.code).emit('player:presence', presence);
             io.to(room.code).emit('room:updated', room);
             if (room.gameState) {
               io.to(room.code).emit('game:update', {

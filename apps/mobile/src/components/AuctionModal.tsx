@@ -6,7 +6,7 @@ import {
   COLOR_GROUP_HEX,
   formatRupiah,
 } from '@monopoli/shared';
-import { Gavel } from 'lucide-react';
+import { Gavel, WifiOff } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 export function AuctionModal() {
@@ -46,13 +46,12 @@ export function AuctionModal() {
   const activePlayers = gameState.players.filter((p) => !p.bankrupt);
   const priceDiff = tile.price && auction.currentBid > 0 ? tile.price - auction.currentBid : null;
 
-  // In Pass & Play, allow picking which human player is bidding; in Solo/Online, act as local profile
   const eligibleHumans = gameState.players.filter(
     (p) =>
       !p.bankrupt &&
       !p.isAI &&
       !auction.passedPlayerIds.includes(p.id) &&
-      (playType === 'pass_and_play' || p.id === profile.playerId),
+      p.id === profile.playerId,
   );
 
   return (
@@ -110,15 +109,18 @@ export function AuctionModal() {
             {activePlayers.map((p) => {
               const isLeader = auction.highestBidderId === p.id;
               const passed = auction.passedPlayerIds.includes(p.id);
+              const isOffline = playType === 'online' && !p.isAI && !p.connected;
               return (
                 <div
                   key={p.id}
                   className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border ${
-                    isLeader
-                      ? 'bg-emerald-500/15 border-emerald-400/50'
-                      : passed
-                        ? 'bg-[#0C1917]/40 border-white/5 opacity-55'
-                        : 'bg-[#0C1917]/80 border-white/10'
+                    isOffline
+                      ? 'bg-[#0C1917]/40 border-rose-400/35 opacity-60'
+                      : isLeader
+                        ? 'bg-emerald-500/15 border-emerald-400/50'
+                        : passed
+                          ? 'bg-[#0C1917]/40 border-white/5 opacity-55'
+                          : 'bg-[#0C1917]/80 border-white/10'
                   }`}
                 >
                   <span className="flex items-center gap-1.5 truncate font-semibold">
@@ -126,15 +128,27 @@ export function AuctionModal() {
                     <span className="truncate">{p.name}</span>
                   </span>
                   <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
-                      isLeader
-                        ? 'bg-emerald-500/25 text-emerald-300'
-                        : passed
-                          ? 'bg-slate-700 text-slate-400'
-                          : 'bg-amber-400/20 text-amber-300'
+                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                      isOffline
+                        ? 'bg-rose-500/25 text-rose-200'
+                        : isLeader
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : passed
+                            ? 'bg-slate-700 text-slate-400'
+                            : 'bg-amber-400/20 text-amber-300'
                     }`}
                   >
-                    {isLeader ? 'Tertinggi' : passed ? 'Mundur' : 'Menunggu'}
+                    {isOffline ? (
+                      <>
+                        <WifiOff className="w-2.5 h-2.5" /> Offline
+                      </>
+                    ) : isLeader ? (
+                      'Tertinggi'
+                    ) : passed ? (
+                      'Mundur'
+                    ) : (
+                      'Menunggu'
+                    )}
                   </span>
                 </div>
               );

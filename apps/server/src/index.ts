@@ -50,6 +50,9 @@ if (fs.existsSync(webIndexHtml)) {
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: CORS_ORIGIN, methods: ['GET', 'POST'] },
+  // FR-07 / NFR: Fast heartbeat detection so silent network drops are detected within 3-5 seconds
+  pingInterval: 2000,
+  pingTimeout: 2500,
 });
 
 registerSocketHandlers(io, manager);

@@ -17,7 +17,6 @@ import { useGameStore } from '../store/gameStore';
 export function PropertyCardModal() {
   const {
     gameState,
-    playType,
     profile,
     rolling,
     diceReveal,
@@ -45,10 +44,7 @@ export function PropertyCardModal() {
   if (!gameState) return null;
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
-  const isMyTurn =
-    playType === 'pass_and_play'
-      ? !currentPlayer.isAI
-      : currentPlayer.id === profile.playerId && !currentPlayer.isAI;
+  const isMyTurn = currentPlayer.id === profile.playerId && !currentPlayer.isAI;
 
   const isBuyDecision =
     !rolling &&

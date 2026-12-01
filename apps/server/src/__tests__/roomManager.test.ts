@@ -348,4 +348,53 @@ describe('Authoritative Multiplayer RoomManager', () => {
     expect(extU2.extended).toBe(true);
     expect(extU2.room?.tradeTimeExtended).toBe(true);
   });
+
+  it('tracks offline/reconnect presence, bumps stateSeq, logs activity, and lets offline turn timer run (PRD v1.2 TC-03/04/05)', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'Pemain 1' });
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Pemain 2' });
+    const token2 = mgr.getSessionToken(room.code, 'u2')!;
+    mgr.startMatch(room.code, 'u1', 10_000);
+
+    const seqBeforeDisc = mgr.getStateSeq(room.code);
+
+    // TC-03: u2 disconnects -> connected=false, stateSeq increments, game log recorded
+    const discRoom = mgr.handleDisconnect(room.code, 'u2', 12_000);
+    expect(discRoom).not.toBeNull();
+    expect(discRoom?.players.find((p) => p.id === 'u2')?.connected).toBe(false);
+    expect(discRoom?.gameState?.players.find((p) => p.id === 'u2')?.connected).toBe(false);
+    expect(mgr.getStateSeq(room.code)).toBeGreaterThan(seqBeforeDisc);
+    expect(discRoom?.gameState?.logs.some((l) => l.includes('Pemain 2 sedang offline'))).toBe(true);
+
+    // Duplicate disconnect while already offline is ignored (returns null)
+    expect(mgr.handleDisconnect(room.code, 'u2', 12_500)).toBeNull();
+
+    // TC-05: Advance turn to offline Pemain 2 -> AI must NOT immediately hijack before turn timer expires
+    const gs = mgr.getRoomState(room.code)!.gameState!;
+    gs.phase = 'TURN_END';
+    mgr.submitAction(room.code, { type: 'END_TURN', playerId: 'u1' }, 15_000);
+    expect(mgr.getRoomState(room.code)!.gameState!.currentPlayerIndex).toBe(1);
+
+    // 5s into Pemain 2's turn -> still WAITING_ROLL while waiting for Pemain 2 to come back online
+    const midTicks = mgr.tickTimers(20_000);
+    expect(midTicks).toHaveLength(0);
+    expect(mgr.getRoomState(room.code)!.gameState!.phase).toBe('WAITING_ROLL');
+    expect(mgr.getRoomState(room.code)!.gameState!.hasRolledThisTurn).toBe(false);
+
+    // TC-04: Pemain 2 reconnects within grace period -> connected=true, reconnected=true, seq increments, log recorded
+    const seqBeforeReconn = mgr.getStateSeq(room.code);
+    const reconn = mgr.handleReconnect(room.code, 'u2', 25_000, token2);
+    expect(reconn.error).toBeUndefined();
+    expect(reconn.reconnected).toBe(true);
+    expect(reconn.room?.players.find((p) => p.id === 'u2')?.connected).toBe(true);
+    expect(reconn.room?.gameState?.players.find((p) => p.id === 'u2')?.connected).toBe(true);
+    expect(mgr.getStateSeq(room.code)).toBeGreaterThan(seqBeforeReconn);
+    expect(reconn.room?.gameState?.logs.some((l) => l.includes('Pemain 2 kembali online'))).toBe(true);
+
+    // Disconnect again and let turn timer expire -> server auto-advances on timeout
+    mgr.handleDisconnect(room.code, 'u2', 26_000);
+    const timeoutTicks = mgr.tickTimers(15_000 + TURN_TIMEOUT_MS + 100);
+    expect(timeoutTicks.length).toBeGreaterThan(0);
+    expect(mgr.getRoomState(room.code)!.gameState!.hasRolledThisTurn).toBe(true);
+  });
 });

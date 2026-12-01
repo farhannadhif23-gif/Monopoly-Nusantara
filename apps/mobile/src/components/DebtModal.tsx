@@ -3,12 +3,12 @@ import { AlertTriangle } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 export function DebtModal() {
-  const { gameState, playType, profile, dispatchAction } = useGameStore();
+  const { gameState, profile, dispatchAction } = useGameStore();
   if (!gameState || gameState.phase !== 'DEBT_RESOLUTION' || !gameState.debt) return null;
 
   const debt = gameState.debt;
   const debtor = gameState.players.find((p) => p.id === debt.debtorId)!;
-  const isMyDebt = !debtor.isAI && (playType === 'pass_and_play' || debtor.id === profile.playerId);
+  const isMyDebt = !debtor.isAI && debtor.id === profile.playerId;
   if (!isMyDebt) return null;
 
   const canPayNow = debtor.cash >= debt.amount;

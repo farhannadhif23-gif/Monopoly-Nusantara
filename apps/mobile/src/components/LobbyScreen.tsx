@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { TOKEN_DEFS, type AIDifficulty, type GameMode, type HouseRules } from '@monopoli/shared';
-import { ArrowLeft, Bot, Copy, Play, Plus, RefreshCw, Trash2, Users, Wifi } from 'lucide-react';
+import type { AIDifficulty, GameMode, HouseRules } from '@monopoli/shared';
+import { ArrowLeft, Bot, Copy, Play, RefreshCw, Trash2, Users, Wifi, WifiOff } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 interface PublicRoomSummary {
@@ -32,7 +32,6 @@ export function LobbyScreen() {
     offlineHouseRules,
     offlineAICount,
     offlineAIDifficulty,
-    passPlayers,
     setOfflineConfig,
     startOfflineMatch,
     createPrivateRoom,
@@ -87,11 +86,6 @@ export function LobbyScreen() {
     else setOfflineConfig({ houseRules: { [key]: nextVal } });
   };
 
-  const passTokenCounts = passPlayers.reduce<Record<string, number>>((acc, p) => {
-    acc[p.token] = (acc[p.token] ?? 0) + 1;
-    return acc;
-  }, {});
-
   return (
     <div className="safe-pad bg-nusantara-batik relative w-full h-full bg-[#0C1917] text-white flex flex-col overflow-y-auto p-4">
       <div
@@ -113,11 +107,7 @@ export function LobbyScreen() {
             <ArrowLeft className="w-4 h-4" /> Kembali
           </button>
           <h2 className="font-display text-xl font-bold text-amber-300">
-            {playType === 'solo'
-              ? 'Lobby Solo vs AI'
-              : playType === 'pass_and_play'
-                ? 'Lobby Pass & Play'
-                : 'Lobby Mabar Online'}
+            {playType === 'solo' ? 'Lobby Solo vs AI' : 'Lobby Mabar Online'}
           </h2>
           <div className="w-16 text-right">
             {playType === 'online' && (
@@ -260,37 +250,49 @@ export function LobbyScreen() {
             </div>
 
             <div className="space-y-2">
-              {room.players.map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#0C1917]/80 border border-white/5"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-3.5 h-3.5 rounded-full" style={{ backgroundColor: p.color }} />
-                    <span className="font-semibold text-sm">{p.name}</span>
-                    {p.isHost && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-bold">
-                        Host
-                      </span>
-                    )}
-                    {p.isAI && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-400/20 text-sky-300 font-bold">
-                        AI ({p.aiDifficulty})
-                      </span>
+              {room.players.map((p) => {
+                const isOffline = !p.isAI && !p.connected;
+                return (
+                  <div
+                    key={p.id}
+                    className={`flex items-center justify-between px-3 py-2 rounded-xl border transition ${
+                      isOffline
+                        ? 'bg-[#0C1917]/55 border-rose-400/40 opacity-60'
+                        : 'bg-[#0C1917]/80 border-white/5'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+                      <span className="font-semibold text-sm truncate">{p.name}</span>
+                      {p.isHost && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-bold shrink-0">
+                          Host
+                        </span>
+                      )}
+                      {p.isAI && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-400/20 text-sky-300 font-bold shrink-0">
+                          AI ({p.aiDifficulty})
+                        </span>
+                      )}
+                      {isOffline && (
+                        <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/50 text-rose-200 font-bold shrink-0">
+                          <WifiOff className="w-3 h-3" /> Offline
+                        </span>
+                      )}
+                    </div>
+                    {isHost && p.id !== profile.playerId && (
+                      <button
+                        type="button"
+                        onClick={() => removeOnlinePlayer(p.id)}
+                        aria-label={`Keluarkan ${p.name}`}
+                        className="text-rose-400 hover:text-rose-300 p-1 shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     )}
                   </div>
-                  {isHost && p.id !== profile.playerId && (
-                    <button
-                      type="button"
-                      onClick={() => removeOnlinePlayer(p.id)}
-                      aria-label={`Keluarkan ${p.name}`}
-                      className="text-rose-400 hover:text-rose-300 p-1"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {isHost && room.players.length < room.maxPlayers && (
@@ -379,86 +381,6 @@ export function LobbyScreen() {
                 ))}
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Pass & Play Players */}
-        {playType === 'pass_and_play' && (
-          <div className="bg-[#132623] border border-white/10 rounded-2xl p-4 space-y-2.5 shadow-lg">
-            <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-amber-200/80 font-semibold">
-                Daftar Pemain (2–4)
-              </span>
-              {passPlayers.length < 4 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const usedTokens = new Set(passPlayers.map((x) => x.token));
-                    const nextToken =
-                      TOKEN_DEFS.find((t) => !usedTokens.has(t.id))?.id ??
-                      TOKEN_DEFS[passPlayers.length % TOKEN_DEFS.length].id;
-                    setOfflineConfig({
-                      passPlayers: [
-                        ...passPlayers,
-                        {
-                          name: `Pemain ${passPlayers.length + 1}`,
-                          token: nextToken,
-                        },
-                      ],
-                    });
-                  }}
-                  className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Tambah
-                </button>
-              )}
-            </div>
-            {passPlayers.map((p, idx) => {
-              const duplicateToken = passTokenCounts[p.token] > 1;
-              return (
-                <div key={idx} className="flex items-center gap-2">
-                  <input
-                    aria-label={`Nama Pemain ${idx + 1}`}
-                    value={p.name}
-                    maxLength={18}
-                    onChange={(e) => {
-                      const next = [...passPlayers];
-                      next[idx] = { ...p, name: e.target.value };
-                      setOfflineConfig({ passPlayers: next });
-                    }}
-                    className="flex-1 px-3 py-2 rounded-xl bg-[#0C1917] border border-white/15 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
-                  />
-                  <select
-                    aria-label={`Bidak Pemain ${idx + 1}`}
-                    value={p.token}
-                    onChange={(e) => {
-                      const next = [...passPlayers];
-                      next[idx] = { ...p, token: e.target.value as (typeof p)['token'] };
-                      setOfflineConfig({ passPlayers: next });
-                    }}
-                    className={`px-2.5 py-2 rounded-xl bg-[#0C1917] border text-xs ${
-                      duplicateToken ? 'border-amber-400 text-amber-200' : 'border-white/15'
-                    }`}
-                  >
-                    {TOKEN_DEFS.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                  {passPlayers.length > 2 && (
-                    <button
-                      type="button"
-                      aria-label={`Hapus Pemain ${idx + 1}`}
-                      onClick={() => setOfflineConfig({ passPlayers: passPlayers.filter((_, i) => i !== idx) })}
-                      className="p-2 text-rose-400 hover:text-rose-300"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
           </div>
         )}
 

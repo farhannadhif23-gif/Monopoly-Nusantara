@@ -1,4 +1,5 @@
 import { formatRupiah } from '@monopoli/shared';
+import { Wifi, WifiOff } from 'lucide-react';
 import { useCallback, useEffect } from 'react';
 import { useGameStore } from './store/gameStore';
 import { HomeScreen } from './components/HomeScreen';
@@ -33,6 +34,10 @@ export default function App() {
   const setToast = useGameStore((s) => s.setToast);
   const infoToast = useGameStore((s) => s.infoToast);
   const setInfoToast = useGameStore((s) => s.setInfoToast);
+  const turnToast = useGameStore((s) => s.turnToast);
+  const presenceNotices = useGameStore((s) => s.presenceNotices);
+  const dismissPresenceNotice = useGameStore((s) => s.dismissPresenceNotice);
+  const restoreOnlineSession = useGameStore((s) => s.restoreOnlineSession);
   const aiSpeed = useGameStore((s) => s.aiSpeed);
   const cashPopups = useGameStore((s) => s.cashPopups);
   const queuedCashPopupsCount = useGameStore((s) => s.queuedCashPopups.length);
@@ -47,6 +52,11 @@ export default function App() {
 
   const handleTileClick = useCallback((idx: number) => setInspectedTile(idx), [setInspectedTile]);
   const handleTokenMoveComplete = useCallback(() => setAnimatingMove(false), [setAnimatingMove]);
+
+  // NFR-02: Auto-reconnect to active online room after browser refresh within grace period
+  useEffect(() => {
+    restoreOnlineSession();
+  }, [restoreOnlineSession]);
 
   // Auto-dismiss global error toast after 3.5s
   useEffect(() => {
@@ -97,7 +107,6 @@ export default function App() {
         st.diceReveal ||
         st.isAnimatingMove ||
         st.pendingRollActionId ||
-        st.passAndPlayHandoff ||
         st.showManageModal ||
         st.showTradeModal ||
         st.showChatDrawer ||
@@ -106,10 +115,7 @@ export default function App() {
         return;
       }
       const cur = st.gameState.players[st.gameState.currentPlayerIndex];
-      const isMine =
-        st.playType === 'pass_and_play'
-          ? !cur.isAI
-          : cur.id === st.profile.playerId && !cur.isAI;
+      const isMine = cur.id === st.profile.playerId && !cur.isAI;
       if (!isMine) return;
       if (st.gameState.phase === 'WAITING_ROLL') {
         e.preventDefault();
@@ -147,12 +153,40 @@ export default function App() {
     </button>
   ) : null;
 
+  const presenceBanners =
+    presenceNotices.length > 0 ? (
+      <div className="pointer-events-none fixed top-[calc(var(--sat)+4.25rem)] sm:top-16 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 w-[92vw] max-w-md">
+        {presenceNotices.map((n) => (
+          <button
+            key={n.id}
+            type="button"
+            role="status"
+            aria-live="polite"
+            onClick={() => dismissPresenceNotice(n.id)}
+            className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-2xl border text-xs sm:text-sm font-bold shadow-2xl backdrop-blur-md cursor-pointer animate-pop-in focus:outline-none focus:ring-2 ${
+              n.status === 'offline'
+                ? 'bg-rose-950/95 border-rose-400/75 text-rose-100 focus:ring-rose-300'
+                : 'bg-emerald-950/95 border-emerald-400/75 text-emerald-100 focus:ring-emerald-300'
+            }`}
+          >
+            {n.status === 'offline' ? (
+              <WifiOff className="w-4 h-4 text-rose-300 shrink-0" />
+            ) : (
+              <Wifi className="w-4 h-4 text-emerald-300 shrink-0" />
+            )}
+            <span>{n.message}</span>
+          </button>
+        ))}
+      </div>
+    ) : null;
+
   if (screen === 'home') {
     return (
       <>
         <HomeScreen />
         {toastBanner}
         {infoToastBanner}
+        {presenceBanners}
       </>
     );
   }
@@ -162,6 +196,7 @@ export default function App() {
         <LobbyScreen />
         {toastBanner}
         {infoToastBanner}
+        {presenceBanners}
       </>
     );
   }
@@ -171,6 +206,7 @@ export default function App() {
         <HomeScreen />
         {toastBanner}
         {infoToastBanner}
+        {presenceBanners}
       </>
     );
   }
@@ -196,6 +232,32 @@ export default function App() {
         onTokenMoveComplete={handleTokenMoveComplete}
       />
       <GameHUD />
+
+      {/* FR-06: Lightweight non-blocking turn transition toast */}
+      {turnToast && !activeRentNotice && !monopolyBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 top-[calc(var(--sat)+8.25rem)] sm:top-20 z-30 flex justify-center px-3"
+        >
+          <div
+            className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#0C1917]/90 border text-xs sm:text-sm font-bold text-white shadow-xl backdrop-blur-md animate-pop-in"
+            style={{ borderColor: turnToast.isOffline ? '#FB7185' : turnToast.playerColor }}
+          >
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: turnToast.playerColor }}
+            />
+            <span>
+              {turnToast.isMine
+                ? 'Giliran Kamu!'
+                : turnToast.isOffline
+                  ? `Giliran ${turnToast.playerName} (Offline)`
+                  : `Giliran ${turnToast.playerName}`}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* FR-04: Real-time Rent Notification Banner (synchronized after token landing) */}
       {activeRentNotice && (() => {
@@ -317,6 +379,7 @@ export default function App() {
       <ChatDrawer />
       {toastBanner}
       {infoToastBanner}
+      {presenceBanners}
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
   type GameAction,
   type GameEvent,
   type GameMode,
+  type GameState,
   type HouseRules,
   type RoomPlayer,
   type RoomState,
@@ -101,6 +102,13 @@ function pickAvailableColor(players: RoomPlayer[]): string {
   const used = new Set(players.map((p) => p.color));
   const free = PLAYER_COLORS.find((c) => !used.has(c));
   return free ?? PLAYER_COLORS[players.length % PLAYER_COLORS.length];
+}
+
+function appendGameLog(gs: GameState, msg: string): void {
+  gs.logs.push(msg);
+  if (gs.logs.length > 80) {
+    gs.logs.shift();
+  }
 }
 
 function enrichActionWithNow(action: GameAction, now: number): GameAction {
@@ -201,7 +209,11 @@ export class RoomManager {
     return roomState;
   }
 
-  joinRoomByCode(code: string, player: JoinInput, now = Date.now()): { room?: RoomState; error?: string } {
+  joinRoomByCode(
+    code: string,
+    player: JoinInput,
+    now = Date.now(),
+  ): { room?: RoomState; reconnected?: boolean; error?: string } {
     if (typeof code !== 'string') return { error: 'Kode room tidak valid.' };
     const internal = this.rooms.get(code.toUpperCase());
     if (!internal) return { error: 'Kode room tidak ditemukan.' };
@@ -364,7 +376,9 @@ export class RoomManager {
         gp.isAI = true;
         gp.aiDifficulty = 'pintar';
         gp.connected = false;
+        appendGameLog(room.gameState, `${gp.name} keluar dari room (diambil alih AI).`);
       }
+      internal.stateSeq += 1;
     }
 
     // Keep room alive as long as at least one non-AI human remains (even if briefly within 60s reconnect grace)
@@ -386,13 +400,17 @@ export class RoomManager {
     if (!internal) return null;
     const room = internal.state;
     const rp = room.players.find((p) => p.id === playerId);
-    if (!rp || rp.isAI) return room;
+    if (!rp || rp.isAI || !rp.connected) return null;
 
     rp.connected = false;
     internal.disconnectedAt.set(playerId, now);
     if (room.gameState) {
       const gp = room.gameState.players.find((p) => p.id === playerId);
-      if (gp) gp.connected = false;
+      if (gp) {
+        gp.connected = false;
+        appendGameLog(room.gameState, `${gp.name} sedang offline (koneksi terputus).`);
+      }
+      internal.stateSeq += 1;
     }
     return room;
   }
@@ -402,7 +420,7 @@ export class RoomManager {
     playerId: string,
     now = Date.now(),
     sessionToken?: string,
-  ): { room?: RoomState; error?: string } {
+  ): { room?: RoomState; reconnected?: boolean; error?: string } {
     if (typeof code !== 'string') return { error: 'Room tidak ditemukan.' };
     const internal = this.rooms.get(code.toUpperCase());
     if (!internal) return { error: 'Room tidak ditemukan.' };
@@ -424,13 +442,22 @@ export class RoomManager {
       return { error: 'Kursi sudah diambil alih AI.' };
     }
 
+    const wasOffline = !rp.connected;
     rp.connected = true;
     internal.disconnectedAt.delete(playerId);
     if (room.gameState) {
       const gp = room.gameState.players.find((p) => p.id === playerId);
-      if (gp) gp.connected = true;
+      if (gp) {
+        gp.connected = true;
+        if (wasOffline) {
+          appendGameLog(room.gameState, `${gp.name} kembali online.`);
+        }
+      }
+      if (wasOffline) {
+        internal.stateSeq += 1;
+      }
     }
-    return { room };
+    return { room, reconnected: wasOffline };
   }
 
   startMatch(code: string, hostId: string, now = Date.now()): { room?: RoomState; error?: string } {
@@ -652,6 +679,7 @@ export class RoomManager {
             if (gp) {
               gp.isAI = true;
               gp.aiDifficulty = 'pintar';
+              appendGameLog(gs, `${gp.name} diambil alih oleh AI karena terputus terlalu lama.`);
               stateChanged = true;
             }
           }
@@ -696,12 +724,12 @@ export class RoomManager {
           }
         }
 
-        // 3. Step AI players (or disconnected players temporarily controlled by AI)
+        // 3. Step AI players (offline humans wait on turn timer until reconnect or 60s AI takeover)
         const latestGs = room.gameState;
         if (latestGs && latestGs.phase !== 'GAME_OVER' && now >= internal.nextAIStepAt) {
           for (const p of latestGs.players) {
             if (p.bankrupt) continue;
-            if (!p.isAI && p.connected) continue;
+            if (!p.isAI) continue;
             const aiAction = decideAIAction(latestGs, p.id, now);
             if (aiAction) {
               const res = this.submitAction(code, aiAction, now);

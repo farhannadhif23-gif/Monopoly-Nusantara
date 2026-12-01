@@ -30,6 +30,7 @@ import {
   Sunset,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
@@ -79,8 +80,6 @@ export function GameHUD() {
     cashPopups,
     unreadChat,
     goHome,
-    passAndPlayHandoff,
-    dismissHandoff,
   } = useGameStore();
 
   const [showLogDrawer, setShowLogDrawer] = useState(false);
@@ -109,10 +108,13 @@ export function GameHUD() {
   if (!gameState) return null;
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
-  const isMyTurn =
-    playType === 'pass_and_play'
-      ? !currentPlayer.isAI
-      : currentPlayer.id === profile.playerId && !currentPlayer.isAI;
+  const isMyTurn = currentPlayer.id === profile.playerId && !currentPlayer.isAI;
+  const isPlayerOffline = (p: (typeof gameState.players)[number]): boolean => {
+    if (playType !== 'online' || p.isAI || p.bankrupt) return false;
+    const roomPlayer = room?.players.find((rp) => rp.id === p.id);
+    return !p.connected || (roomPlayer ? !roomPlayer.connected : false);
+  };
+  const isCurrentPlayerOffline = isPlayerOffline(currentPlayer);
 
   const isBusy = rolling || diceReveal || isAnimatingMove || Boolean(pendingRollActionId);
   const turnSecondsLeft =
@@ -147,26 +149,6 @@ export function GameHUD() {
 
   return (
     <>
-      {/* Pass & Play Handoff Curtain */}
-      {passAndPlayHandoff && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Serahkan perangkat ke ${passAndPlayHandoff}`}
-          className="fixed inset-0 z-50 bg-[#0C1917]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-pop-in"
-        >
-          <div className="text-xs uppercase tracking-widest text-amber-300 font-semibold">Pass &amp; Play</div>
-          <h2 className="font-display text-3xl font-bold mt-2">Serahkan HP ke {passAndPlayHandoff}</h2>
-          <button
-            type="button"
-            onClick={dismissHandoff}
-            className="mt-6 px-8 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-base shadow-xl"
-          >
-            Saya Siap Main!
-          </button>
-        </div>
-      )}
-
       {/* Top Overlay: Player Cards + Utility Buttons */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-pad p-2.5 flex flex-col gap-2">
         <div className="flex flex-col-reverse sm:flex-row sm:items-start sm:justify-between gap-2">
@@ -180,6 +162,7 @@ export function GameHUD() {
                 ownsFullColorGroup(gameState, p.id, g),
               );
               const isHighlighted = highlightedOwnerId === p.id;
+              const isOffline = isPlayerOffline(p);
               const latestDelta = [...cashPopups].reverse().find((c) => c.playerId === p.id);
               return (
                 <div
@@ -187,31 +170,49 @@ export function GameHUD() {
                   className={`relative shrink-0 rounded-xl backdrop-blur-md border transition flex items-stretch overflow-hidden ${
                     p.bankrupt
                       ? 'bg-[#0C1917]/55 border-white/5 opacity-45 line-through'
-                      : isHighlighted
-                        ? 'bg-[#132623]/95 border-2 shadow-lg ring-2 ring-white/40'
-                        : active
-                          ? 'bg-[#132623]/95 border-amber-400 shadow-lg shadow-amber-500/20 ring-1 ring-amber-400/40'
-                          : 'bg-[#0C1917]/80 border-white/15 hover:border-amber-400/40'
+                      : isOffline
+                        ? active
+                          ? 'bg-[#0C1917]/70 border-rose-400/75 opacity-60 ring-1 ring-rose-400/40'
+                          : 'bg-[#0C1917]/65 border-rose-400/45 opacity-55 hover:opacity-80'
+                        : isHighlighted
+                          ? 'bg-[#132623]/95 border-2 shadow-lg ring-2 ring-white/40'
+                          : active
+                            ? 'bg-[#132623]/95 border-amber-400 shadow-lg shadow-amber-500/20 ring-1 ring-amber-400/40'
+                            : 'bg-[#0C1917]/80 border-white/15 hover:border-amber-400/40'
                   }`}
-                  style={isHighlighted ? { borderColor: p.color } : undefined}
+                  style={isHighlighted && !isOffline ? { borderColor: p.color } : undefined}
                 >
                   {/* Solid vertical owner color identity bar */}
-                  <span className="w-1.5 shrink-0" style={{ backgroundColor: p.color }} />
+                  <span
+                    className={`w-1.5 shrink-0 ${isOffline ? 'grayscale opacity-70' : ''}`}
+                    style={{ backgroundColor: p.color }}
+                  />
                   <button
                     type="button"
                     onClick={() => setSelectedPlayerId(p.id)}
-                    title={`Lihat aset ${p.name}`}
+                    title={isOffline ? `${p.name} sedang offline — klik untuk lihat aset` : `Lihat aset ${p.name}`}
                     className="text-left px-2 py-1.5 cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5">
                       <span
-                        className="w-4 h-4 rounded-md shrink-0 flex items-center justify-center text-[10px] border border-white/25"
+                        className={`w-4 h-4 rounded-md shrink-0 flex items-center justify-center text-[10px] border border-white/25 ${
+                          isOffline ? 'grayscale' : ''
+                        }`}
                         style={{ backgroundColor: `${p.color}66`, borderColor: p.color }}
                       >
                         {TOKEN_BADGE[p.token]}
                       </span>
                       <span className="text-xs font-bold truncate max-w-[74px]">{p.name}</span>
-                      {active && !p.bankrupt && (
+                      {isOffline && (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-500/30 border border-rose-400/70 text-rose-100 text-[9px] font-extrabold uppercase tracking-wide shrink-0"
+                          aria-label={`${p.name} sedang offline`}
+                        >
+                          <WifiOff className="w-2.5 h-2.5" />
+                          Offline
+                        </span>
+                      )}
+                      {active && !p.bankrupt && !isOffline && (
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-400 motion-safe:animate-pulse shrink-0" />
                       )}
                       {p.inJail && (
@@ -478,11 +479,16 @@ export function GameHUD() {
                 <div className="flex items-center gap-2.5">
                   <span className="w-3.5 h-3.5 rounded-sm shrink-0" style={{ backgroundColor: target.color }} />
                   <div>
-                    <div className="font-display text-lg font-bold flex items-center gap-2">
+                    <div className="font-display text-lg font-bold flex items-center gap-2 flex-wrap">
                       <span>{target.name}</span>
                       {target.isAI && (
                         <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-bold uppercase">
                           AI {target.aiDifficulty ?? 'pintar'}
+                        </span>
+                      )}
+                      {isPlayerOffline(target) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200 text-[10px] font-bold uppercase">
+                          <WifiOff className="w-3 h-3" /> Offline / Terputus
                         </span>
                       )}
                     </div>
@@ -622,11 +628,22 @@ export function GameHUD() {
       {/* Bottom Action Bar (Thumb-Friendly Mobile Controls) */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 safe-pad p-3 flex flex-col sm:flex-row items-center justify-between gap-2">
         {/* Active Tile & Dice Readout */}
-        <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#0C1917]/90 border border-amber-400/25 backdrop-blur-md text-xs shadow-lg">
+        <div
+          className={`pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#0C1917]/90 border backdrop-blur-md text-xs shadow-lg ${
+            isCurrentPlayerOffline ? 'border-rose-400/60' : 'border-amber-400/25'
+          }`}
+        >
           <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 text-amber-300 text-[10px] font-bold">
             #{gameState.turnNumber}
           </span>
-          <span className="font-bold text-amber-300">{currentPlayer.name}</span>
+          <span className={`font-bold ${isCurrentPlayerOffline ? 'text-rose-200' : 'text-amber-300'}`}>
+            {currentPlayer.name}
+          </span>
+          {isCurrentPlayerOffline && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/25 border border-rose-400/60 text-rose-100 text-[10px] font-extrabold uppercase">
+              <WifiOff className="w-3 h-3" /> Offline
+            </span>
+          )}
           <span className="text-slate-400">•</span>
           <span className="text-slate-200 truncate max-w-[130px]">{currentTile.name}</span>
           {gameState.lastDice && (
@@ -762,11 +779,27 @@ export function GameHUD() {
           )}
 
           {!isMyTurn && gameState.phase !== 'AUCTION' && gameState.phase !== 'TRADE_PENDING' && (
-            <div className="px-4 py-2.5 rounded-2xl bg-[#0C1917]/85 border border-white/15 text-xs text-emerald-100/85 shadow-lg">
-              {gameState.phase === 'DEBT_RESOLUTION'
-                ? `${currentPlayer.name} sedang melunasi utang...`
-                : `Menunggu ${currentPlayer.name}...`}
-            </div>
+            isCurrentPlayerOffline ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-950/90 border border-rose-400/65 text-xs sm:text-sm text-rose-100 font-semibold shadow-lg backdrop-blur-md max-w-[92vw]"
+              >
+                <WifiOff className="w-4 h-4 text-rose-300 shrink-0" />
+                <span>
+                  Menunggu <strong className="text-white">{currentPlayer.name}</strong> kembali online...
+                  {turnSecondsLeft !== null
+                    ? ` (otomatis lanjut dalam ${turnSecondsLeft}d)`
+                    : ' (otomatis lanjut saat timer habis)'}
+                </span>
+              </div>
+            ) : (
+              <div className="px-4 py-2.5 rounded-2xl bg-[#0C1917]/85 border border-white/15 text-xs text-emerald-100/85 shadow-lg">
+                {gameState.phase === 'DEBT_RESOLUTION'
+                  ? `${currentPlayer.name} sedang melunasi utang...`
+                  : `Menunggu ${currentPlayer.name}...`}
+              </div>
+            )
           )}
         </div>
       </div>

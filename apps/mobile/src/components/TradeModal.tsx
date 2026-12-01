@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BOARD_TILES, COLOR_GROUP_HEX, COLOR_GROUP_TILES, formatRupiah } from '@monopoli/shared';
-import { ArrowLeftRight, Clock, X } from 'lucide-react';
+import { ArrowLeftRight, Clock, WifiOff, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 const CASH_CHIPS = [100_000, 500_000, 1_000_000] as const;
@@ -71,8 +71,8 @@ export function TradeModal() {
     const offer = gameState.activeTrade;
     const from = gameState.players.find((p) => p.id === offer.fromPlayerId)!;
     const to = gameState.players.find((p) => p.id === offer.toPlayerId)!;
-    const canRespond =
-      !to.isAI && (playType === 'pass_and_play' || to.id === profile.playerId);
+    const canRespond = !to.isAI && to.id === profile.playerId;
+    const isTargetOffline = playType === 'online' && !to.isAI && !to.connected;
 
     const openCounter = () => {
       // Pre-fill counter from receiver's perspective (swap sides)
@@ -183,7 +183,18 @@ export function TradeModal() {
               </button>
             </div>
           ) : (
-            <div className="text-center text-xs text-slate-400">Menunggu keputusan {to.name}...</div>
+            <div className="text-center text-xs text-slate-300 flex items-center justify-center gap-1.5">
+              {isTargetOffline ? (
+                <>
+                  <WifiOff className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <span className="text-rose-200">
+                    Menunggu {to.name} kembali online... (otomatis batal saat timer habis)
+                  </span>
+                </>
+              ) : (
+                <span className="text-slate-400">Menunggu keputusan {to.name}...</span>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -309,25 +320,29 @@ export function TradeModal() {
           {/* Select Target */}
           {!isCountering && (
             <div className="flex gap-2">
-              {opponents.map((o) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  onClick={() => {
-                    setTargetId(o.id);
-                    setRequestCash(0);
-                    setRequestProps([]);
-                    setRequestJailCards(0);
-                  }}
-                  className={`flex-1 py-2 px-3 rounded-xl border font-bold ${
-                    selectedTargetId === o.id
-                      ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                      : 'bg-[#0C1917] border-white/10 text-slate-300'
-                  }`}
-                >
-                  {o.name}
-                </button>
-              ))}
+              {opponents.map((o) => {
+                const isOffline = playType === 'online' && !o.isAI && !o.connected;
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => {
+                      setTargetId(o.id);
+                      setRequestCash(0);
+                      setRequestProps([]);
+                      setRequestJailCards(0);
+                    }}
+                    className={`flex-1 py-2 px-3 rounded-xl border font-bold flex items-center justify-center gap-1.5 ${
+                      selectedTargetId === o.id
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                        : 'bg-[#0C1917] border-white/10 text-slate-300'
+                    } ${isOffline ? 'opacity-65' : ''}`}
+                  >
+                    <span className="truncate">{o.name}</span>
+                    {isOffline && <WifiOff className="w-3 h-3 text-rose-400 shrink-0" />}
+                  </button>
+                );
+              })}
             </div>
           )}
 

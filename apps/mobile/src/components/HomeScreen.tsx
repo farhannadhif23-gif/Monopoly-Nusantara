@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { TOKEN_DEFS, type TokenId } from '@monopoli/shared';
-import { BookOpen, Globe, Play, RotateCcw, Sparkles, User, Users, X } from 'lucide-react';
+import { BookOpen, Globe, Play, RotateCcw, Sparkles, User, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 const TOKEN_BADGE: Record<TokenId, string> = {
@@ -132,7 +132,7 @@ export function HomeScreen() {
         )}
 
         {/* Mode Buttons */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
             type="button"
             onClick={() => openLobby('solo')}
@@ -151,16 +151,6 @@ export function HomeScreen() {
             <Globe className="w-6 h-6" />
             <span className="text-base font-display">Mabar Online</span>
             <span className="text-[11px] font-medium opacity-85">Room Privat &amp; Quick Match</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openLobby('pass_and_play')}
-            className="flex flex-col items-center justify-center gap-1.5 p-4 rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 hover:from-emerald-500 hover:to-emerald-700 border border-emerald-400/30 text-white font-bold shadow-xl active:scale-[0.98] transition"
-          >
-            <Users className="w-6 h-6" />
-            <span className="text-base font-display">Pass &amp; Play</span>
-            <span className="text-[11px] font-medium opacity-85">2–4 Orang di 1 Perangkat</span>
           </button>
         </div>
       </div>
