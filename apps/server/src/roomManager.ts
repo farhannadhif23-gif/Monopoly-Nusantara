@@ -21,6 +21,8 @@ import {
 
 const FINISHED_ROOM_TTL_MS = 5 * 60_000;
 const MAX_PLAYER_NAME_LEN = 24;
+const AI_STEP_DELAY_MS = 2_200;
+const AI_POST_ROLL_DELAY_MS = 4_200;
 
 const VALID_TOKEN_IDS = new Set<string>(TOKEN_DEFS.map((t) => t.id));
 const VALID_MODES = new Set<string>(['classic', 'quick']);
@@ -30,7 +32,7 @@ interface InternalRoom {
   state: RoomState;
   disconnectedAt: Map<string, number>;
   sessionTokens: Map<string, string>;
-  lastAIStepAt: number;
+  nextAIStepAt: number;
   finishedAt: number | null;
 }
 
@@ -178,7 +180,7 @@ export class RoomManager {
       state: roomState,
       disconnectedAt: new Map(),
       sessionTokens,
-      lastAIStepAt: 0,
+      nextAIStepAt: 0,
       finishedAt: null,
     });
     return roomState;
@@ -466,6 +468,9 @@ export class RoomManager {
     }
 
     internal.state.gameState = result.state;
+    if (action.type === 'ROLL_DICE') {
+      internal.nextAIStepAt = Math.max(internal.nextAIStepAt, now + AI_POST_ROLL_DELAY_MS);
+    }
     if (result.state.phase === 'GAME_OVER') {
       internal.state.status = 'finished';
       internal.state.turnDeadline = null;
@@ -596,7 +601,7 @@ export class RoomManager {
 
         // 3. Step AI players (or disconnected players temporarily controlled by AI)
         const latestGs = room.gameState;
-        if (latestGs && latestGs.phase !== 'GAME_OVER' && now - internal.lastAIStepAt >= 2200) {
+        if (latestGs && latestGs.phase !== 'GAME_OVER' && now >= internal.nextAIStepAt) {
           for (const p of latestGs.players) {
             if (p.bankrupt) continue;
             if (!p.isAI && p.connected) continue;
@@ -605,7 +610,8 @@ export class RoomManager {
               const res = this.submitAction(code, aiAction, now);
               if (!res.error && res.result) {
                 roomEvents.push(...res.result.events);
-                internal.lastAIStepAt = now;
+                internal.nextAIStepAt =
+                  now + (aiAction.type === 'ROLL_DICE' ? AI_POST_ROLL_DELAY_MS : AI_STEP_DELAY_MS);
                 break;
               }
             }

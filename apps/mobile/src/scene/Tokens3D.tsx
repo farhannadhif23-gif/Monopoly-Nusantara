@@ -421,6 +421,14 @@ function AnimatedPlayerToken({
     const prevTile = visualTileRef.current;
     const prevJail = visualJailRef.current;
     const nextTile = player.position;
+
+    // Defense-in-depth: peek pending legs before consuming so we NEVER consume legs
+    // against a stale player.position / [tx, ty, tz] if events ever arrive before state.
+    const peekedLegs: MoveLeg[] | undefined = useGameStore.getState().pendingMoveLegs[player.id];
+    if (peekedLegs && peekedLegs.length > 0 && peekedLegs[peekedLegs.length - 1].to !== nextTile) {
+      return;
+    }
+
     const legs: MoveLeg[] | undefined = useGameStore.getState().consumeMoveLegs(player.id);
 
     if (prevTile === nextTile && prevJail === player.inJail && (!legs || legs.length === 0)) {

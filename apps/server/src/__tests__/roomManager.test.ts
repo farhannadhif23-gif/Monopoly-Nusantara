@@ -241,4 +241,32 @@ describe('Authoritative Multiplayer RoomManager', () => {
     const cfg = mgr.updateConfig(room.code, 'u2', { maxPlayers: Number.NaN });
     expect(cfg.room?.maxPlayers).toBe(4);
   });
+
+  it('delays AI follow-up action after ROLL_DICE so online clients finish dice and hop animations', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'Host' });
+    mgr.addAI(room.code, 'u1', 'pintar');
+    mgr.startMatch(room.code, 'u1', 10_000);
+
+    // Advance turn to the AI player (index 1)
+    const gs = mgr.getRoomState(room.code)!.gameState!;
+    gs.currentPlayerIndex = 1;
+    gs.phase = 'WAITING_ROLL';
+
+    // AI rolls dice at t=20_000
+    const rollTicks = mgr.tickTimers(20_000);
+    expect(rollTicks.length).toBeGreaterThan(0);
+    const afterRoll = mgr.getRoomState(room.code)!.gameState!;
+    expect(afterRoll.hasRolledThisTurn).toBe(true);
+    const phaseAfterRoll = afterRoll.phase;
+
+    // 2.5s later (while client diceReveal + hopping is still playing), AI should NOT act yet
+    const earlyTicks = mgr.tickTimers(22_500);
+    expect(earlyTicks).toHaveLength(0);
+    expect(mgr.getRoomState(room.code)!.gameState!.phase).toBe(phaseAfterRoll);
+
+    // 4.3s after roll (animations settled), AI proceeds cleanly
+    const followUpTicks = mgr.tickTimers(24_300);
+    expect(followUpTicks.length).toBeGreaterThan(0);
+  });
 });

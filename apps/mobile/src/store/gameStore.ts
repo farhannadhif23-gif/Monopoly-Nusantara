@@ -160,11 +160,13 @@ let popupSeq = 1;
 let moveAnimSeq = 1;
 let monopolySeq = 1;
 let rollSeq = 1;
+let queuedOnlineEvents: GameEvent[] = [];
 
 function resetTransientMatchState() {
   rollSeq++;
   moveAnimSeq++;
   monopolySeq++;
+  queuedOnlineEvents = [];
   return {
     inspectedTile: null,
     showManageModal: false,
@@ -639,36 +641,24 @@ export const useGameStore = create<GameStore>((set, get) => ({
         screen: room.status === 'playing' || room.status === 'finished' ? 'game' : s.screen,
       }));
     });
+    sock.on('game:events', (events: GameEvent[]) => {
+      // Buffer events until the paired `game:state` packet arrives right after so
+      // `gameState` (new player.position/slot) and `pendingMoveLegs` commit atomically
+      // in one React render — preventing Tokens3D from animating against stale positions.
+      if (Array.isArray(events) && events.length > 0) {
+        queuedOnlineEvents.push(...events);
+      }
+    });
     sock.on('game:state', (gameState: GameState) => {
       const prev = get().gameState;
-      const banner = findNewMonopoly(prev, gameState);
-      if (banner) {
-        const seq = ++monopolySeq;
-        sfx.playBuild();
-        set({ monopolyBanner: banner });
-        setTimeout(() => {
-          if (monopolySeq === seq) set({ monopolyBanner: null });
-        }, 3600);
-      }
-      const turnOrPhaseChanged =
-        prev !== null &&
-        (prev.currentPlayerIndex !== gameState.currentPlayerIndex ||
-          (gameState.phase !== 'WAITING_ROLL' && gameState.phase !== 'TURN_END'));
-      set((st) => ({
-        gameState,
-        screen: 'game',
-        showManageModal: turnOrPhaseChanged ? false : st.showManageModal,
-        showTradeModal: turnOrPhaseChanged ? false : st.showTradeModal,
-      }));
-    });
-    sock.on('game:events', (events: GameEvent[]) => {
-      triggerEventSfx(events);
-      const gs = get().gameState ?? get().room?.gameState ?? null;
-      if (gs) {
+      const events = queuedOnlineEvents.splice(0);
+
+      if (events.length > 0) {
+        triggerEventSfx(events);
         const fresh: CashPopup[] = [];
         for (const ev of events) {
           if (ev.type === 'CASH_CHANGED' && ev.delta !== 0) {
-            const p = gs.players.find((pl) => pl.id === ev.playerId);
+            const p = gameState.players.find((pl) => pl.id === ev.playerId);
             fresh.push({ id: popupSeq++, playerName: p?.name ?? 'Pemain', delta: ev.delta, reason: ev.reason });
           }
         }
@@ -680,19 +670,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }, 2300);
         }
       }
-      const legs = extractMoveLegs(events);
+
+      const legs = events.length > 0 ? extractMoveLegs(events) : {};
       const hasLegs = Object.keys(legs).length > 0;
-      const diceInfo = extractDiceRevealInfo(events, gs, hasLegs);
+      const diceInfo = events.length > 0 ? extractDiceRevealInfo(events, gameState, hasLegs) : null;
       const rolled = diceInfo !== null;
-      if (hasLegs || rolled) {
-        set((st) => ({
-          isAnimatingMove: hasLegs ? true : st.isAnimatingMove,
-          pendingMoveLegs: hasLegs ? { ...st.pendingMoveLegs, ...legs } : st.pendingMoveLegs,
-          rolling: rolled ? true : st.rolling,
-          diceReveal: rolled ? false : st.diceReveal,
-          lastDiceInfo: diceInfo ?? st.lastDiceInfo,
-        }));
-      }
+
       if (hasLegs) {
         const animId = ++moveAnimSeq;
         setTimeout(() => {
@@ -712,6 +695,42 @@ export const useGameStore = create<GameStore>((set, get) => ({
           set({ diceReveal: false });
         }, 760 + 1150);
       }
+
+      const banner = findNewMonopoly(prev, gameState);
+      if (banner) {
+        const seq = ++monopolySeq;
+        sfx.playBuild();
+        setTimeout(() => {
+          if (monopolySeq === seq) set({ monopolyBanner: null });
+        }, 3600);
+      }
+
+      const turnOrPhaseChanged =
+        prev !== null &&
+        (prev.currentPlayerIndex !== gameState.currentPlayerIndex ||
+          (gameState.phase !== 'WAITING_ROLL' && gameState.phase !== 'TURN_END'));
+
+      set((st) => {
+        let mergedLegs = st.pendingMoveLegs;
+        if (hasLegs) {
+          mergedLegs = { ...st.pendingMoveLegs };
+          for (const [pid, list] of Object.entries(legs)) {
+            mergedLegs[pid] = mergedLegs[pid] ? [...mergedLegs[pid], ...list] : list;
+          }
+        }
+        return {
+          gameState,
+          screen: 'game',
+          isAnimatingMove: hasLegs ? true : st.isAnimatingMove,
+          pendingMoveLegs: mergedLegs,
+          rolling: rolled ? true : st.rolling,
+          diceReveal: rolled ? false : st.diceReveal,
+          lastDiceInfo: diceInfo ?? st.lastDiceInfo,
+          monopolyBanner: banner ?? st.monopolyBanner,
+          showManageModal: turnOrPhaseChanged ? false : st.showManageModal,
+          showTradeModal: turnOrPhaseChanged ? false : st.showTradeModal,
+        };
+      });
     });
     sock.on('game:error', (err: string) => set({ toast: err }));
     sock.on('chat:message', (msg: ChatMessage) => {
