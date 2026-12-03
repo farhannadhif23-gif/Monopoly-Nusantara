@@ -15,6 +15,8 @@ import { GameOverModal } from './components/GameOverModal';
 import { ChatDrawer } from './components/ChatDrawer';
 import { DiceRevealOverlay } from './components/DiceRevealOverlay';
 import { hasActiveModal } from './hooks/useModalA11y';
+import { sfx } from './audio/sfx';
+import { triggerFastForwardHops } from './scene/sceneEffects';
 
 const GameScene = lazy(() => import('./scene/GameScene').then((m) => ({ default: m.GameScene })));
 
@@ -54,6 +56,32 @@ export default function App() {
 
   const handleTileClick = useCallback((idx: number) => setInspectedTile(idx), [setInspectedTile]);
   const handleTokenMoveComplete = useCallback(() => setAnimatingMove(false), [setAnimatingMove]);
+  const handleFastForward = useCallback(() => {
+    if (!useGameStore.getState().isAnimatingMove) return;
+    triggerFastForwardHops();
+    sfx.playFastForward();
+  }, []);
+
+  // Adaptive Nusantara soundtrack switcher (1.2s smooth crossfade in AudioManager)
+  const activePlayerCount = gameState ? gameState.players.filter((p) => !p.bankrupt).length : 0;
+  const totalPlayerCount = gameState?.players.length ?? 0;
+  const gamePhase = gameState?.phase;
+  useEffect(() => {
+    if (screen === 'home' || screen === 'lobby' || !gamePhase) {
+      sfx.setContextTrack('lobby');
+      return;
+    }
+    if (gamePhase === 'GAME_OVER') {
+      sfx.setContextTrack('victory');
+      return;
+    }
+    const isFinalDuel = totalPlayerCount >= 3 && activePlayerCount <= 2;
+    if (gamePhase === 'AUCTION' || gamePhase === 'DEBT_RESOLUTION' || isFinalDuel) {
+      sfx.setContextTrack('tension');
+      return;
+    }
+    sfx.setContextTrack('main');
+  }, [screen, gamePhase, activePlayerCount, totalPlayerCount]);
 
   // NFR-02: Auto-reconnect to active online room after browser refresh within grace period
   useEffect(() => {
@@ -82,12 +110,11 @@ export default function App() {
     }
   }, [rolling, diceReveal, isAnimatingMove, queuedCashPopupsCount, queuedRentNoticesCount, flushPostMoveFeedback]);
 
-  // Relaxed, natural paced local AI loop: waits for dice + diceReveal + token hops to finish,
-  // then pauses 1.8s (1x) or 0.85s (2x) so every move feels calm and readable.
+  // Snappy, energetic local AI pacing (PRD v2.0): 1x=650ms, 2x=300ms, 3x Turbo=120ms
   useEffect(() => {
     if (screen !== 'game' || playType !== 'solo' || !gameState || gameState.phase === 'GAME_OVER') return;
     if (rolling || diceReveal || isAnimatingMove) return;
-    const delayMs = aiSpeed === 2 ? 850 : 1800;
+    const delayMs = aiSpeed === 3 ? 120 : aiSpeed === 2 ? 300 : 650;
     const timer = window.setTimeout(() => {
       stepLocalAI();
     }, delayMs);
@@ -106,6 +133,12 @@ export default function App() {
       if (st.diceReveal) {
         e.preventDefault();
         st.dismissDiceReveal();
+        return;
+      }
+      if (st.isAnimatingMove) {
+        e.preventDefault();
+        triggerFastForwardHops();
+        sfx.playFastForward();
         return;
       }
       if (hasActiveModal()) return;
@@ -246,9 +279,23 @@ export default function App() {
           highlightedOwnerId={highlightedOwnerId}
           onTileClick={handleTileClick}
           onTokenMoveComplete={handleTokenMoveComplete}
+          onFastForward={handleFastForward}
         />
       </Suspense>
       <GameHUD />
+
+      {/* Tap-to-Fast-Forward cue while token is hopping across tiles */}
+      {isAnimatingMove && !rolling && !diceReveal && (
+        <div className="pointer-events-none fixed bottom-24 sm:bottom-20 left-1/2 -translate-x-1/2 z-30">
+          <button
+            type="button"
+            onClick={handleFastForward}
+            className="pointer-events-auto px-3.5 py-1.5 rounded-full bg-[#0C1917]/88 hover:bg-[#132623] border border-amber-400/45 text-amber-200 text-[11px] font-bold shadow-xl backdrop-blur-md cursor-pointer animate-pop-in"
+          >
+            ⏩ Ketuk untuk percepat
+          </button>
+        </div>
+      )}
 
       {/* FR-06: Lightweight non-blocking turn transition toast */}
       {turnToast && !rolling && !diceReveal && !isAnimatingMove && !activeRentNotice && !monopolyBanner && (

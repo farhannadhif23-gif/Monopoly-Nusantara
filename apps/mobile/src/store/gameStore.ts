@@ -24,9 +24,9 @@ import {
   type RoomState,
   type TokenId,
 } from '@monopoli/shared';
-import { sfx } from '../audio/sfx';
+import { sfx, type JukeboxSelection } from '../audio/sfx';
 import type { CameraMode } from '../scene/CameraRig';
-import { addCameraTrauma, triggerBuildBurst } from '../scene/sceneEffects';
+import { addCameraTrauma, triggerBuildBurst, triggerCoinBurst, triggerConfetti3D } from '../scene/sceneEffects';
 
 const SAVE_KEY = 'monopoli_nusantara_save_v1';
 const PROFILE_KEY = 'monopoli_nusantara_profile_v1';
@@ -176,8 +176,30 @@ function persistMatch(playType: 'solo', gameState: GameState) {
 
 type DeferredImpactKind = 'jail' | 'card' | 'bankrupt' | 'win';
 let queuedImpactSfx: DeferredImpactKind[] = [];
+let queuedCoinTiles: number[] = [];
+
+export const TABLE_EMOTES = ['😈', '😂', '💸', '🔥'] as const;
+
+const AI_BANTER_BUY = ['Aset baru! 🏠', 'Investasi cerdas! 💼', 'Beli dulu, cuan nanti 💸', 'Kota ini milikku!'];
+const AI_BANTER_RENT_WIN = ['Terima kasih sewanya! 😎', 'Lumayan buat jajan 💸', 'Mampir lagi ya! 😈', 'Cuan lancar! 🔥'];
+const AI_BANTER_RENT_PAY = ['Aduh, mahal amat! 😱', 'Dompet menjerit... 😭', 'Awas balas dendam! 😈', 'Waduh boncos! 💸'];
+const AI_BANTER_MONOPOLY = ['MONOPOLI! Siap-siap! 🔥', 'Wilayah ini kuasaku! 👑'];
+const AI_BANTER_JAIL = ['Lho kok masuk sel?! 😂', 'Istirahat dulu di penjara... ⛓️'];
+const AI_BANTER_DOUBLE = ['KEMBAR! Hoki nih! 🎲', 'Gas lempar lagi! 🔥'];
+const AI_BANTER_HOTEL = ['Hotel bintang 5 berdiri! 🏨', 'Sewa makin pedas! 🔥'];
+
+function pickOne<T>(arr: readonly T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
 
 function playDeferredImpacts() {
+  if (queuedCoinTiles.length > 0) {
+    const tiles = [...new Set(queuedCoinTiles)];
+    queuedCoinTiles = [];
+    for (const tileIdx of tiles) {
+      triggerCoinBurst(tileIdx, 18);
+    }
+  }
   if (queuedImpactSfx.length === 0) return;
   const items = new Set(queuedImpactSfx);
   queuedImpactSfx = [];
@@ -192,32 +214,46 @@ function playDeferredImpacts() {
   if (items.has('win')) {
     sfx.playWin();
     addCameraTrauma(0.8);
+    triggerConfetti3D(0, 0, 'victory');
   }
 }
 
-function triggerEventSfx(events: GameEvent[], deferImpact = false) {
+function triggerEventSfx(events: GameEvent[], state: GameState | null, deferImpact = false) {
   let playedCash = false;
   let playedPay = false;
   for (const ev of events) {
     if (ev.type === 'DICE_ROLLED') {
       sfx.playDiceRoll();
     } else if (ev.type === 'CASH_CHANGED') {
+      const ownerTile = state?.players.find((p) => p.id === ev.playerId)?.position ?? 0;
+      if (ev.delta >= 200_000) {
+        if (deferImpact) {
+          queuedCoinTiles.push(ownerTile);
+        } else {
+          triggerCoinBurst(ownerTile, ev.delta >= 1_500_000 ? 26 : 16);
+        }
+      }
       if (!deferImpact) {
         if (ev.delta > 0 && !playedCash) {
           sfx.playCash();
           playedCash = true;
         } else if (ev.delta < 0 && !playedPay) {
-          sfx.playPay();
+          sfx.playPay(ev.delta <= -1_500_000);
           playedPay = true;
         }
         if (ev.delta <= -1_500_000) addCameraTrauma(0.55);
       }
     } else if (ev.type === 'HOUSE_BUILT') {
-      sfx.playBuild();
+      sfx.playBuild(ev.houses >= 5);
       triggerBuildBurst(ev.tileIndex, ev.houses >= 5);
-      addCameraTrauma(ev.houses >= 5 ? 0.36 : 0.24);
-    } else if (ev.type === 'AUCTION_STARTED' || ev.type === 'AUCTION_ENDED') {
+      addCameraTrauma(ev.houses >= 5 ? 0.38 : 0.24);
+    } else if (ev.type === 'AUCTION_BID') {
+      sfx.playAuctionBid();
+    } else if (ev.type === 'AUCTION_STARTED') {
       sfx.playAuctionGavel();
+    } else if (ev.type === 'AUCTION_ENDED') {
+      sfx.playAuctionGavel();
+      addCameraTrauma(0.32);
     } else if (ev.type === 'SENT_TO_JAIL') {
       if (deferImpact) {
         queuedImpactSfx.push('jail');
@@ -243,6 +279,7 @@ function triggerEventSfx(events: GameEvent[], deferImpact = false) {
       } else {
         sfx.playWin();
         addCameraTrauma(0.8);
+        triggerConfetti3D(0, 0, 'victory');
       }
     }
   }
@@ -310,7 +347,15 @@ export interface TurnToast {
   isOffline: boolean;
 }
 
+export interface PlayerBubble {
+  id: number;
+  playerId: string;
+  text: string;
+  tone: 'emote' | 'banter';
+}
+
 let popupSeq = 1;
+let bubbleSeq = 1;
 let rentNoticeSeq = 1;
 let presenceNoticeSeq = 1;
 let turnToastSeq = 1;
@@ -332,6 +377,7 @@ function resetTransientMatchState() {
   lastAppliedOnlineSeq = 0;
   queuedOnlineEvents = [];
   queuedImpactSfx = [];
+  queuedCoinTiles = [];
   return {
     inspectedTile: null,
     highlightedOwnerId: null,
@@ -352,7 +398,44 @@ function resetTransientMatchState() {
     queuedCashPopups: [] as CashPopup[],
     activeRentNotice: null as RentNotice | null,
     queuedRentNotices: [] as RentNotice[],
+    playerBubbles: [] as PlayerBubble[],
   };
+}
+
+function extractAIBanter(
+  events: GameEvent[],
+  state: GameState,
+  monopolyFormed: boolean,
+): Array<{ playerId: string; text: string }> {
+  const out: Array<{ playerId: string; text: string }> = [];
+  const added = new Set<string>();
+  const push = (playerId: string, text: string) => {
+    if (added.has(playerId)) return;
+    const pl = state.players.find((p) => p.id === playerId);
+    if (!pl || !pl.isAI || pl.bankrupt) return;
+    added.add(playerId);
+    out.push({ playerId, text });
+  };
+
+  for (const ev of events) {
+    if (ev.type === 'RENT_PAID' && ev.amount >= 450_000) {
+      push(ev.fromPlayerId, pickOne(AI_BANTER_RENT_PAY));
+      push(ev.toPlayerId, pickOne(AI_BANTER_RENT_WIN));
+    } else if (ev.type === 'SENT_TO_JAIL') {
+      push(ev.playerId, pickOne(AI_BANTER_JAIL));
+    } else if (ev.type === 'HOUSE_BUILT' && ev.houses >= 5) {
+      push(ev.playerId, pickOne(AI_BANTER_HOTEL));
+    } else if (ev.type === 'PROPERTY_BOUGHT') {
+      if (monopolyFormed) {
+        push(ev.playerId, pickOne(AI_BANTER_MONOPOLY));
+      } else if (Math.random() < 0.45) {
+        push(ev.playerId, pickOne(AI_BANTER_BUY));
+      }
+    } else if (ev.type === 'DICE_ROLLED' && ev.isDouble && Math.random() < 0.65) {
+      push(ev.playerId, pickOne(AI_BANTER_DOUBLE));
+    }
+  }
+  return out;
 }
 
 function extractRentNotices(events: GameEvent[], state: GameState): RentNotice[] {
@@ -556,6 +639,7 @@ interface GameStore {
   monopolyBanner: MonopolyBanner | null;
   muted: boolean;
   bgmOn: boolean;
+  jukebox: JukeboxSelection;
   masterVolume: number;
   sfxVolume: number;
   bgmVolume: number;
@@ -563,6 +647,7 @@ interface GameStore {
   infoToast: string | null;
   turnToast: TurnToast | null;
   presenceNotices: PresenceNotice[];
+  playerBubbles: PlayerBubble[];
   inspectedTile: number | null;
   highlightedOwnerId: string | null;
   showManageModal: boolean;
@@ -570,7 +655,7 @@ interface GameStore {
   showChatDrawer: boolean;
   chatMessages: ChatMessage[];
   unreadChat: number;
-  aiSpeed: 1 | 2;
+  aiSpeed: 1 | 2 | 3;
   cashPopups: CashPopup[];
   queuedCashPopups: CashPopup[];
   activeRentNotice: RentNotice | null;
@@ -597,10 +682,13 @@ interface GameStore {
   dismissTurnToast: () => void;
   toggleMute: () => void;
   toggleBgm: () => void;
+  setJukebox: (selection: JukeboxSelection) => void;
   setMasterVolume: (v: number) => void;
   setSfxVolume: (v: number) => void;
   setBgmVolume: (v: number) => void;
   toggleAiSpeed: () => void;
+  sendPlayerEmote: (playerId: string, emoteIndex: 0 | 1 | 2 | 3) => void;
+  pushPlayerBubble: (playerId: string, text: string, tone: 'emote' | 'banter') => void;
   setToast: (msg: string | null) => void;
   setInfoToast: (msg: string | null) => void;
   setInspectedTile: (idx: number | null) => void;
@@ -686,7 +774,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   pendingMoveLegs: {},
   monopolyBanner: null,
   muted: INITIAL_AUDIO.muted,
-  bgmOn: false,
+  bgmOn: INITIAL_AUDIO.bgmOn,
+  jukebox: INITIAL_AUDIO.jukebox,
   masterVolume: INITIAL_AUDIO.master,
   sfxVolume: INITIAL_AUDIO.sfx,
   bgmVolume: INITIAL_AUDIO.bgm,
@@ -694,6 +783,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   infoToast: null,
   turnToast: null,
   presenceNotices: [],
+  playerBubbles: [],
   inspectedTile: null,
   highlightedOwnerId: null,
   showManageModal: false,
@@ -780,7 +870,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             if (p.delta < maxNeg) maxNeg = p.delta;
           }
         }
-        if (hasNegative) sfx.playPay();
+        if (hasNegative) sfx.playPay(maxNeg <= -1_500_000);
         else if (hasPositive) sfx.playCash();
         if (maxNeg <= -1_500_000) addCameraTrauma(0.55);
       }
@@ -840,6 +930,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return { bgmOn, muted: sfx.isMuted() };
     }),
 
+  setJukebox: (jukebox) => {
+    sfx.setJukeboxTrack(jukebox);
+    set({ jukebox });
+  },
+
   setMasterVolume: (v) => {
     sfx.setMasterVolume(v);
     set({ masterVolume: sfx.getVolumes().master });
@@ -857,8 +952,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   toggleAiSpeed: () =>
     set((s) => ({
-      aiSpeed: s.aiSpeed === 1 ? 2 : 1,
+      aiSpeed: s.aiSpeed === 1 ? 2 : s.aiSpeed === 2 ? 3 : 1,
     })),
+
+  pushPlayerBubble: (playerId, text, tone) => {
+    const id = ++bubbleSeq;
+    set((s) => ({
+      playerBubbles: [...s.playerBubbles.filter((b) => b.playerId !== playerId), { id, playerId, text, tone }].slice(-4),
+    }));
+    setTimeout(() => {
+      set((s) => ({
+        playerBubbles: s.playerBubbles.filter((b) => b.id !== id),
+      }));
+    }, 2300);
+  },
+
+  sendPlayerEmote: (playerId, emoteIndex) => {
+    sfx.playEmote(emoteIndex);
+    get().pushPlayerBubble(playerId, TABLE_EMOTES[emoteIndex], 'emote');
+  },
 
   setToast: (toast) => set({ toast }),
   setInfoToast: (infoToast) => set({ infoToast }),
@@ -1217,7 +1329,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const deferFeedback = rolled || hasLegs || get().rolling || get().diceReveal || get().isAnimatingMove;
 
       if (events.length > 0) {
-        triggerEventSfx(events, deferFeedback);
+        triggerEventSfx(events, gameState, deferFeedback);
       }
 
       if (hasLegs) {
@@ -1252,10 +1364,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const banner = findNewMonopoly(prev, gameState);
       if (banner) {
         const mSeq = ++monopolySeq;
-        sfx.playBuild();
+        sfx.playMonopolyGong();
+        triggerConfetti3D(0, 0, 'monopoly');
+        addCameraTrauma(0.45);
         setTimeout(() => {
           if (monopolySeq === mSeq) set({ monopolyBanner: null });
         }, 3600);
+      }
+      if (events.length > 0) {
+        for (const b of extractAIBanter(events, gameState, Boolean(banner))) {
+          get().pushPlayerBubble(b.playerId, b.text, 'banter');
+        }
       }
 
       const turnOrPhaseChanged =
@@ -1537,15 +1656,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const legs = extractMoveLegs(res.events);
     const moved = Object.keys(legs).length > 0;
-    const isFastAI =
-      s.playType === 'solo' && s.aiSpeed === 2 && Boolean(res.state.players[res.state.currentPlayerIndex]?.isAI);
-    const rollMs = isFastAI ? 460 : 760;
-    const revealMs = isFastAI ? 720 : 1550;
+    const activeIsAI = Boolean(res.state.players[res.state.currentPlayerIndex]?.isAI);
+    const speedTier = s.playType === 'solo' && activeIsAI ? s.aiSpeed : 1;
+    const rollMs = speedTier === 3 ? 240 : speedTier === 2 ? 420 : activeIsAI ? 640 : 700;
+    const revealMs = speedTier === 3 ? 340 : speedTier === 2 ? 680 : activeIsAI ? 1150 : 1350;
     const diceInfo = extractDiceRevealInfo(res.events, res.state, moved, revealMs);
     const rolled = diceInfo !== null;
     const deferFeedback = rolled || moved || s.rolling || s.diceReveal || s.isAnimatingMove;
 
-    triggerEventSfx(res.events, deferFeedback);
+    triggerEventSfx(res.events, res.state, deferFeedback);
     const freshPopups = extractCashPopups(res.events, res.state);
     const freshRentNotices = extractRentNotices(res.events, res.state);
 
@@ -1583,10 +1702,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const banner = findNewMonopoly(s.gameState, res.state);
     if (banner) {
       const seq = ++monopolySeq;
-      sfx.playBuild();
+      sfx.playMonopolyGong();
+      triggerConfetti3D(0, 0, 'monopoly');
+      addCameraTrauma(0.45);
       setTimeout(() => {
         if (monopolySeq === seq) set({ monopolyBanner: null });
       }, 3600);
+    }
+    for (const b of extractAIBanter(res.events, res.state, Boolean(banner))) {
+      get().pushPlayerBubble(b.playerId, b.text, 'banter');
     }
 
     let nextTurnToast: TurnToast | undefined;

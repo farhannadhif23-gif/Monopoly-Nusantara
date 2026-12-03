@@ -25,6 +25,7 @@ interface GameSceneProps {
   highlightedOwnerId: string | null;
   onTileClick: (tileIndex: number) => void;
   onTokenMoveComplete: () => void;
+  onFastForward?: () => void;
 }
 
 const ATMOSPHERE: Record<
@@ -132,6 +133,7 @@ export function GameScene({
   highlightedOwnerId,
   onTileClick,
   onTokenMoveComplete,
+  onFastForward,
 }: GameSceneProps) {
   const atmo = ATMOSPHERE[timeOfDay];
 
@@ -141,6 +143,9 @@ export function GameScene({
         shadows
         dpr={[1, 2]}
         camera={{ position: [0, 14.5, 13], fov: 44, near: 0.1, far: 100 }}
+        onPointerMissed={() => {
+          if (isAnimatingMove) onFastForward?.();
+        }}
         gl={{
           antialias: true,
           powerPreference: 'high-performance',

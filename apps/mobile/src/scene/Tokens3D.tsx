@@ -5,6 +5,7 @@ import { TOKEN_DEFS, type GameState, type PlayerState, type TokenId } from '@mon
 import { getTokenSlotPosition } from './boardLayout';
 import { liveTokenPositions } from './liveTokenPos';
 import { sfx } from '../audio/sfx';
+import { getFastForwardSeq } from './sceneEffects';
 import { useGameStore, type MoveLeg, type PendingMoveBatch } from '../store/gameStore';
 
 function normalizeAngle(a: number): number {
@@ -393,6 +394,8 @@ function AnimatedPlayerToken({
   const landSquashRef = useRef(0);
   const facingYawRef = useRef(0);
   const hopStepRef = useRef(0);
+  const lastFastForwardRef = useRef(getFastForwardSeq());
+  const fastForwardBoostRef = useRef(false);
   const tmpTarget = useRef(new THREE.Vector3());
   const onMoveStartRef = useRef(onMoveStart);
   onMoveStartRef.current = onMoveStart;
@@ -497,7 +500,11 @@ function AnimatedPlayerToken({
       onMoveCompleteRef.current?.(player.id);
     } else {
       hopQueueRef.current = activeMoveRef.current ? [...hopQueueRef.current, ...waypoints] : waypoints;
-      if (!activeMoveRef.current) hopStepRef.current = 0;
+      if (!activeMoveRef.current) {
+        hopStepRef.current = 0;
+        fastForwardBoostRef.current = false;
+        lastFastForwardRef.current = getFastForwardSeq();
+      }
       activeMoveRef.current = true;
       onMoveStartRef.current?.(player.id);
     }
@@ -506,6 +513,19 @@ function AnimatedPlayerToken({
   useFrame(({ clock }, delta) => {
     if (!groupRef.current) return;
     const dt = Math.min(delta, 0.05);
+
+    // Tap-to-fast-forward: skip intermediate tiles and sprint directly to final destination
+    const ffSeq = getFastForwardSeq();
+    if (ffSeq !== lastFastForwardRef.current) {
+      lastFastForwardRef.current = ffSeq;
+      if (activeMoveRef.current && !rolling && !diceReveal) {
+        fastForwardBoostRef.current = true;
+        if (hopQueueRef.current.length > 1) {
+          const finalWp = hopQueueRef.current[hopQueueRef.current.length - 1];
+          hopQueueRef.current = [finalWp];
+        }
+      }
+    }
 
     if (activeMoveRef.current && hopProgressRef.current >= 1 && !rolling && !diceReveal && hopQueueRef.current.length > 0) {
       const next = hopQueueRef.current.shift()!;
@@ -525,8 +545,10 @@ function AnimatedPlayerToken({
     if (hopProgressRef.current < 1) {
       const remaining = hopQueueRef.current.length;
       const isTp = currentTeleportRef.current;
-      const baseRate = isTp ? 1.8 : remaining > 14 ? 5.2 : 3.0;
-      const hopRate = baseRate * (speedMultiplier === 2 ? 1.6 : 1);
+      const baseRate = isTp ? 2.1 : remaining > 14 ? 5.6 : 3.4;
+      const speedFactor = speedMultiplier >= 3 ? 2.8 : speedMultiplier === 2 ? 1.75 : 1.15;
+      const ffFactor = fastForwardBoostRef.current ? 3.2 : 1;
+      const hopRate = baseRate * speedFactor * ffFactor;
       hopProgressRef.current = Math.min(1, hopProgressRef.current + dt * hopRate);
       const t = hopProgressRef.current;
 
@@ -566,6 +588,7 @@ function AnimatedPlayerToken({
         } else if (hopQueueRef.current.length === 0 && activeMoveRef.current) {
           activeMoveRef.current = false;
           currentTeleportRef.current = false;
+          fastForwardBoostRef.current = false;
           onMoveCompleteRef.current?.(player.id);
         }
       }

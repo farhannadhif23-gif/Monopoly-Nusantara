@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { TOKEN_DEFS, type TokenId } from '@monopoli/shared';
-import { BookOpen, Globe, Play, RotateCcw, Sparkles, User, X } from 'lucide-react';
+import { BookOpen, Globe, Music, Play, RotateCcw, Sparkles, User, Volume2, VolumeX, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 const TOKEN_BADGE: Record<TokenId, string> = {
@@ -15,7 +15,8 @@ const TOKEN_BADGE: Record<TokenId, string> = {
 };
 
 export function HomeScreen() {
-  const { profile, setProfile, openLobby, savedMatch, resumeSavedMatch } = useGameStore();
+  const { profile, setProfile, openLobby, savedMatch, resumeSavedMatch, bgmOn, toggleBgm, muted, toggleMute } =
+    useGameStore();
   const [showGuide, setShowGuide] = useState(false);
 
   useEffect(() => {
@@ -40,6 +41,34 @@ export function HomeScreen() {
             'radial-gradient(circle at 50% 8%, rgba(245, 158, 11, 0.18), transparent 46%), radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.16), transparent 46%), radial-gradient(circle at 12% 75%, rgba(180, 83, 9, 0.12), transparent 40%)',
         }}
       />
+
+      {/* Top-Right Quick Audio Toggle */}
+      <div className="fixed top-3 right-3 z-20 flex items-center gap-1.5 safe-pad">
+        <button
+          type="button"
+          onClick={toggleBgm}
+          title={bgmOn ? 'Matikan Musik Latar' : 'Nyalakan Musik Latar'}
+          aria-label={bgmOn ? 'Matikan musik latar' : 'Nyalakan musik latar'}
+          aria-pressed={bgmOn}
+          className={`p-2 rounded-xl border backdrop-blur-md transition ${
+            bgmOn && !muted
+              ? 'bg-amber-400/20 border-amber-400/60 text-amber-200'
+              : 'bg-[#0C1917]/85 border-white/15 text-slate-400'
+          }`}
+        >
+          <Music className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={toggleMute}
+          title={muted ? 'Nyalakan Suara' : 'Bisukan Suara'}
+          aria-label={muted ? 'Nyalakan suara' : 'Bisukan suara'}
+          aria-pressed={muted}
+          className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200 backdrop-blur-md"
+        >
+          {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+        </button>
+      </div>
 
       {/* Header Brand */}
       <div className="relative text-center mt-3 sm:mt-5">

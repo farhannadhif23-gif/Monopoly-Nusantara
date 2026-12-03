@@ -34,7 +34,8 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useGameStore } from '../store/gameStore';
+import { TABLE_EMOTES, useGameStore } from '../store/gameStore';
+import { MUSIC_TRACKS, type JukeboxSelection } from '../audio/sfx';
 import { DieFaceSVG } from './DiceRevealOverlay';
 import { useModalA11y } from '../hooks/useModalA11y';
 
@@ -68,6 +69,8 @@ export function GameHUD() {
     toggleMute,
     bgmOn,
     toggleBgm,
+    jukebox,
+    setJukebox,
     masterVolume,
     sfxVolume,
     bgmVolume,
@@ -76,6 +79,8 @@ export function GameHUD() {
     setBgmVolume,
     aiSpeed,
     toggleAiSpeed,
+    playerBubbles,
+    sendPlayerEmote,
     dispatchAction,
     extendOnlineTradeTime,
     setShowManageModal,
@@ -202,9 +207,10 @@ export function GameHUD() {
               const isHighlighted = highlightedOwnerId === p.id;
               const isOffline = isPlayerOffline(p);
               const latestDelta = [...cashPopups].reverse().find((c) => c.playerId === p.id);
+              const activeBubble = playerBubbles.find((b) => b.playerId === p.id);
               return (
+                <div key={p.id} className="relative shrink-0 flex flex-col items-start">
                 <div
-                  key={p.id}
                   className={`relative shrink-0 rounded-xl backdrop-blur-md border transition flex items-stretch overflow-hidden ${
                     p.bankrupt
                       ? 'bg-[#0C1917]/55 border-white/5 opacity-45 line-through'
@@ -323,6 +329,18 @@ export function GameHUD() {
                     </button>
                   )}
                 </div>
+                {activeBubble && (
+                  <div
+                    className={`mt-1 px-2.5 py-1 rounded-xl border text-[11px] font-bold shadow-lg backdrop-blur-md animate-pop-in max-w-[155px] truncate ${
+                      activeBubble.tone === 'emote'
+                        ? 'bg-amber-400/95 border-amber-200 text-slate-950 text-sm px-3'
+                        : 'bg-[#0C1917]/95 border-amber-400/50 text-amber-100'
+                    }`}
+                  >
+                    {activeBubble.text}
+                  </div>
+                )}
+                </div>
               );
             })}
           </div>
@@ -333,17 +351,19 @@ export function GameHUD() {
               <button
                 type="button"
                 onClick={toggleAiSpeed}
-                title={`Kecepatan AI: ${aiSpeed}x`}
+                title={`Kecepatan AI: ${aiSpeed === 3 ? '3x Turbo' : `${aiSpeed}x`}`}
                 aria-label={`Ubah kecepatan AI, saat ini ${aiSpeed}x`}
-                aria-pressed={aiSpeed === 2}
+                aria-pressed={aiSpeed > 1}
                 className={`px-2 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-0.5 ${
-                  aiSpeed === 2
-                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                    : 'bg-[#0C1917]/85 border-white/15 text-slate-200'
+                  aiSpeed === 3
+                    ? 'bg-amber-400/30 border-amber-400 text-amber-200 shadow-sm shadow-amber-500/20'
+                    : aiSpeed === 2
+                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                      : 'bg-[#0C1917]/85 border-white/15 text-slate-200'
                 }`}
               >
                 <FastForward className="w-3.5 h-3.5" />
-                {aiSpeed}x
+                {aiSpeed === 3 ? '3x⚡' : `${aiSpeed}x`}
               </button>
             )}
             <button
@@ -740,6 +760,41 @@ export function GameHUD() {
                 {muted ? 'Suara: Bisu' : 'Suara: Aktif'}
               </button>
             </div>
+
+            {/* Nusantara Jukebox Track Selector */}
+            <div className="pt-2 border-t border-white/10 space-y-1.5">
+              <div className="text-[11px] font-bold text-amber-300 uppercase tracking-wider">
+                Jukebox Nusantara
+              </div>
+              <div className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
+                {(
+                  [
+                    { id: 'auto' as JukeboxSelection, title: 'Otomatis (Adaptif)', subtitle: 'Crossfade sesuai momen game' },
+                    ...MUSIC_TRACKS.map((t) => ({ id: t.id as JukeboxSelection, title: t.title, subtitle: `${t.subtitle} • ${t.bpm} BPM` })),
+                  ]
+                ).map((item) => {
+                  const active = jukebox === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setJukebox(item.id)}
+                      className={`w-full text-left px-3 py-2 rounded-xl border transition text-xs ${
+                        active
+                          ? 'bg-amber-400/20 border-amber-400 text-amber-100'
+                          : 'bg-[#0C1917]/80 border-white/10 text-slate-300 hover:bg-[#19332F]'
+                      }`}
+                    >
+                      <div className="font-bold flex items-center justify-between gap-2">
+                        <span className="truncate">{item.title}</span>
+                        {active && <span className="text-[10px] text-amber-300 shrink-0">● Aktif</span>}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">{item.subtitle}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -836,8 +891,21 @@ export function GameHUD() {
           )}
         </div>
 
-        {/* Primary Action Buttons */}
-        <div className="pointer-events-auto flex items-center gap-2">
+        {/* Quick Live Emotes + Primary Action Buttons */}
+        <div className="pointer-events-auto flex items-center gap-2 flex-wrap justify-center">
+          <div className="flex items-center gap-1 px-1.5 py-1 rounded-2xl bg-[#0C1917]/85 border border-white/15 backdrop-blur-md">
+            {TABLE_EMOTES.map((emoji, idx) => (
+              <button
+                key={emoji}
+                type="button"
+                aria-label={`Kirim emote ${emoji}`}
+                onClick={() => sendPlayerEmote(profile.playerId, idx as 0 | 1 | 2 | 3)}
+                className="w-8 h-8 rounded-xl hover:bg-white/10 active:scale-90 transition text-base flex items-center justify-center cursor-pointer"
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
           {canManageOrTrade && (
             <>
               <button
