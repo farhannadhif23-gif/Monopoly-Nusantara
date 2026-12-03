@@ -10,6 +10,7 @@ export const AUCTION_MIN_INCREMENT = 100_000;
 export const AUCTION_INITIAL_MS = 15_000;
 export const AUCTION_RESET_MS = 10_000;
 export const TRADE_TIMEOUT_MS = 30_000;
+export const TRADE_TIME_EXTENSION_MS = 60_000;
 export const TURN_TIMEOUT_MS = 45_000;
 export const RECONNECT_GRACE_MS = 60_000;
 
@@ -299,6 +300,10 @@ export const TOKEN_DEFS: readonly TokenDef[] = [
 
 export function isOwnableTile(tile: TileDef): boolean {
   return tile.type === 'property' || tile.type === 'transport' || tile.type === 'utility';
+}
+
+export function getUnmortgageCost(price: number): number {
+  return Math.ceil((price * 55) / 100);
 }
 
 export function formatRupiah(amount: number, compact = true): string {

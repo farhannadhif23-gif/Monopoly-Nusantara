@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TOKEN_DEFS, type TokenId } from '@monopoli/shared';
-import { BookOpen, Globe, Play, RotateCcw, Sparkles, User, Users, X } from 'lucide-react';
+import { BookOpen, Globe, Play, RotateCcw, Sparkles, User, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 const TOKEN_BADGE: Record<TokenId, string> = {
@@ -17,6 +17,15 @@ const TOKEN_BADGE: Record<TokenId, string> = {
 export function HomeScreen() {
   const { profile, setProfile, openLobby, savedMatch, resumeSavedMatch } = useGameStore();
   const [showGuide, setShowGuide] = useState(false);
+
+  useEffect(() => {
+    if (!showGuide) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowGuide(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showGuide]);
 
   const selectedToken = TOKEN_DEFS.find((t) => t.id === profile.token) ?? TOKEN_DEFS[0];
 
@@ -123,7 +132,7 @@ export function HomeScreen() {
         )}
 
         {/* Mode Buttons */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
             type="button"
             onClick={() => openLobby('solo')}
@@ -143,16 +152,6 @@ export function HomeScreen() {
             <span className="text-base font-display">Mabar Online</span>
             <span className="text-[11px] font-medium opacity-85">Room Privat &amp; Quick Match</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => openLobby('pass_and_play')}
-            className="flex flex-col items-center justify-center gap-1.5 p-4 rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 hover:from-emerald-500 hover:to-emerald-700 border border-emerald-400/30 text-white font-bold shadow-xl active:scale-[0.98] transition"
-          >
-            <Users className="w-6 h-6" />
-            <span className="text-base font-display">Pass &amp; Play</span>
-            <span className="text-[11px] font-medium opacity-85">2–4 Orang di 1 Perangkat</span>
-          </button>
         </div>
       </div>
 
@@ -162,7 +161,12 @@ export function HomeScreen() {
 
       {/* Quick Rules & Guide Modal */}
       {showGuide && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Panduan Monopoli Nusantara"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-md max-h-[85vh] bg-[#132623] border border-amber-400/35 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in">
             <div className="p-4 border-b border-white/10 flex items-center justify-between">
               <h2 className="font-display text-lg font-bold text-amber-300">Panduan Monopoli Nusantara</h2>

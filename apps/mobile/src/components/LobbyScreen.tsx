@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { TOKEN_DEFS, type AIDifficulty, type GameMode, type HouseRules, type RoomState } from '@monopoli/shared';
-import { ArrowLeft, Bot, Copy, Play, Plus, RefreshCw, Trash2, Users, Wifi } from 'lucide-react';
+import type { AIDifficulty, GameMode, HouseRules } from '@monopoli/shared';
+import { ArrowLeft, Bot, Copy, Play, RefreshCw, Trash2, Users, Wifi, WifiOff } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
+
+interface PublicRoomSummary {
+  code: string;
+  mode: GameMode;
+  status: string;
+  playerCount?: number;
+  players?: unknown[];
+  maxPlayers: number;
+  hostName?: string;
+}
 
 const HOUSE_RULE_LABELS: Array<{ key: keyof HouseRules; label: string; desc: string }> = [
   { key: 'freeParkingPot', label: 'Dana Parkir Bebas', desc: 'Pajak & denda terkumpul di Parkir Bebas' },
@@ -22,7 +32,6 @@ export function LobbyScreen() {
     offlineHouseRules,
     offlineAICount,
     offlineAIDifficulty,
-    passPlayers,
     setOfflineConfig,
     startOfflineMatch,
     createPrivateRoom,
@@ -33,11 +42,11 @@ export function LobbyScreen() {
     removeOnlinePlayer,
     startOnlineMatch,
     goHome,
-    toast,
+    setToast,
   } = useGameStore();
 
   const [joinCode, setJoinCode] = useState('');
-  const [publicRooms, setPublicRooms] = useState<RoomState[]>([]);
+  const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
   const [loadingPublic, setLoadingPublic] = useState(false);
 
   const fetchPublicRooms = useCallback(async () => {
@@ -46,7 +55,7 @@ export function LobbyScreen() {
       const base = serverUrl.replace(/\/+$/, '');
       const res = await fetch(`${base}/rooms/public`);
       if (res.ok) {
-        const data = (await res.json()) as { rooms?: RoomState[] };
+        const data = (await res.json()) as { rooms?: PublicRoomSummary[] };
         setPublicRooms(data.rooms ?? []);
       }
     } catch {
@@ -77,11 +86,6 @@ export function LobbyScreen() {
     else setOfflineConfig({ houseRules: { [key]: nextVal } });
   };
 
-  const passTokenCounts = passPlayers.reduce<Record<string, number>>((acc, p) => {
-    acc[p.token] = (acc[p.token] ?? 0) + 1;
-    return acc;
-  }, {});
-
   return (
     <div className="safe-pad bg-nusantara-batik relative w-full h-full bg-[#0C1917] text-white flex flex-col overflow-y-auto p-4">
       <div
@@ -103,11 +107,7 @@ export function LobbyScreen() {
             <ArrowLeft className="w-4 h-4" /> Kembali
           </button>
           <h2 className="font-display text-xl font-bold text-amber-300">
-            {playType === 'solo'
-              ? 'Lobby Solo vs AI'
-              : playType === 'pass_and_play'
-                ? 'Lobby Pass & Play'
-                : 'Lobby Mabar Online'}
+            {playType === 'solo' ? 'Lobby Solo vs AI' : 'Lobby Mabar Online'}
           </h2>
           <div className="w-16 text-right">
             {playType === 'online' && (
@@ -121,12 +121,6 @@ export function LobbyScreen() {
             )}
           </div>
         </div>
-
-        {toast && (
-          <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-medium">
-            {toast}
-          </div>
-        )}
 
         {/* Online Entry Panel (when not yet in a room) */}
         {playType === 'online' && !room && (
@@ -190,7 +184,7 @@ export function LobbyScreen() {
                   onClick={() => void fetchPublicRooms()}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0C1917] hover:bg-[#19332F] border border-white/10 text-[11px] font-semibold"
                 >
-                  <RefreshCw className={`w-3 h-3 ${loadingPublic ? 'animate-spin' : ''}`} /> Segarkan
+                  <RefreshCw className={`w-3 h-3 ${loadingPublic ? 'motion-safe:animate-spin' : ''}`} /> Segarkan
                 </button>
               </div>
               {publicRooms.length === 0 ? (
@@ -199,26 +193,30 @@ export function LobbyScreen() {
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-36 overflow-y-auto">
-                  {publicRooms.map((r) => (
-                    <div
-                      key={r.code}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#0C1917]/80 border border-white/10 text-xs"
-                    >
-                      <div>
-                        <span className="font-mono font-bold text-amber-300">{r.code}</span>
-                        <span className="text-slate-400 ml-2">
-                          {r.mode === 'quick' ? 'Quick' : 'Klasik'} • {r.players.length}/{r.maxPlayers} pemain
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => joinRoomByCode(r.code)}
-                        className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-[11px]"
+                  {publicRooms.map((r) => {
+                    const count = r.playerCount ?? r.players?.length ?? 0;
+                    return (
+                      <div
+                        key={r.code}
+                        className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#0C1917]/80 border border-white/10 text-xs"
                       >
-                        Gabung
-                      </button>
-                    </div>
-                  ))}
+                        <div>
+                          <span className="font-mono font-bold text-amber-300">{r.code}</span>
+                          <span className="text-slate-400 ml-2">
+                            {r.mode === 'quick' ? 'Quick' : 'Klasik'} • {count}/{r.maxPlayers} pemain
+                            {r.hostName ? ` • ${r.hostName}` : ''}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => joinRoomByCode(r.code)}
+                          className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-[11px]"
+                        >
+                          Gabung
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -235,7 +233,16 @@ export function LobbyScreen() {
               </div>
               <button
                 type="button"
-                onClick={() => navigator.clipboard?.writeText(room.code)}
+                onClick={() => {
+                  const clip = navigator.clipboard?.writeText(room.code);
+                  if (clip) {
+                    clip
+                      .then(() => setToast(`Kode room ${room.code} disalin!`))
+                      .catch(() => setToast(`Salin manual kode room: ${room.code}`));
+                  } else {
+                    setToast(`Salin manual kode room: ${room.code}`);
+                  }
+                }}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0C1917] hover:bg-[#19332F] border border-white/10 text-xs font-semibold"
               >
                 <Copy className="w-3.5 h-3.5" /> Salin Kode
@@ -243,37 +250,49 @@ export function LobbyScreen() {
             </div>
 
             <div className="space-y-2">
-              {room.players.map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#0C1917]/80 border border-white/5"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-3.5 h-3.5 rounded-full" style={{ backgroundColor: p.color }} />
-                    <span className="font-semibold text-sm">{p.name}</span>
-                    {p.isHost && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-bold">
-                        Host
-                      </span>
-                    )}
-                    {p.isAI && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-400/20 text-sky-300 font-bold">
-                        AI ({p.aiDifficulty})
-                      </span>
+              {room.players.map((p) => {
+                const isOffline = !p.isAI && !p.connected;
+                return (
+                  <div
+                    key={p.id}
+                    className={`flex items-center justify-between px-3 py-2 rounded-xl border transition ${
+                      isOffline
+                        ? 'bg-[#0C1917]/55 border-rose-400/40 opacity-60'
+                        : 'bg-[#0C1917]/80 border-white/5'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+                      <span className="font-semibold text-sm truncate">{p.name}</span>
+                      {p.isHost && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-bold shrink-0">
+                          Host
+                        </span>
+                      )}
+                      {p.isAI && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-400/20 text-sky-300 font-bold shrink-0">
+                          AI ({p.aiDifficulty})
+                        </span>
+                      )}
+                      {isOffline && (
+                        <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/50 text-rose-200 font-bold shrink-0">
+                          <WifiOff className="w-3 h-3" /> Offline
+                        </span>
+                      )}
+                    </div>
+                    {isHost && p.id !== profile.playerId && (
+                      <button
+                        type="button"
+                        onClick={() => removeOnlinePlayer(p.id)}
+                        aria-label={`Keluarkan ${p.name}`}
+                        className="text-rose-400 hover:text-rose-300 p-1 shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     )}
                   </div>
-                  {isHost && p.id !== profile.playerId && (
-                    <button
-                      type="button"
-                      onClick={() => removeOnlinePlayer(p.id)}
-                      aria-label={`Keluarkan ${p.name}`}
-                      className="text-rose-400 hover:text-rose-300 p-1"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {isHost && room.players.length < room.maxPlayers && (
@@ -362,86 +381,6 @@ export function LobbyScreen() {
                 ))}
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Pass & Play Players */}
-        {playType === 'pass_and_play' && (
-          <div className="bg-[#132623] border border-white/10 rounded-2xl p-4 space-y-2.5 shadow-lg">
-            <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-amber-200/80 font-semibold">
-                Daftar Pemain (2–4)
-              </span>
-              {passPlayers.length < 4 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const usedTokens = new Set(passPlayers.map((x) => x.token));
-                    const nextToken =
-                      TOKEN_DEFS.find((t) => !usedTokens.has(t.id))?.id ??
-                      TOKEN_DEFS[passPlayers.length % TOKEN_DEFS.length].id;
-                    setOfflineConfig({
-                      passPlayers: [
-                        ...passPlayers,
-                        {
-                          name: `Pemain ${passPlayers.length + 1}`,
-                          token: nextToken,
-                        },
-                      ],
-                    });
-                  }}
-                  className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Tambah
-                </button>
-              )}
-            </div>
-            {passPlayers.map((p, idx) => {
-              const duplicateToken = passTokenCounts[p.token] > 1;
-              return (
-                <div key={idx} className="flex items-center gap-2">
-                  <input
-                    aria-label={`Nama Pemain ${idx + 1}`}
-                    value={p.name}
-                    maxLength={18}
-                    onChange={(e) => {
-                      const next = [...passPlayers];
-                      next[idx] = { ...p, name: e.target.value };
-                      setOfflineConfig({ passPlayers: next });
-                    }}
-                    className="flex-1 px-3 py-2 rounded-xl bg-[#0C1917] border border-white/15 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
-                  />
-                  <select
-                    aria-label={`Bidak Pemain ${idx + 1}`}
-                    value={p.token}
-                    onChange={(e) => {
-                      const next = [...passPlayers];
-                      next[idx] = { ...p, token: e.target.value as (typeof p)['token'] };
-                      setOfflineConfig({ passPlayers: next });
-                    }}
-                    className={`px-2.5 py-2 rounded-xl bg-[#0C1917] border text-xs ${
-                      duplicateToken ? 'border-amber-400 text-amber-200' : 'border-white/15'
-                    }`}
-                  >
-                    {TOKEN_DEFS.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                  {passPlayers.length > 2 && (
-                    <button
-                      type="button"
-                      aria-label={`Hapus Pemain ${idx + 1}`}
-                      onClick={() => setOfflineConfig({ passPlayers: passPlayers.filter((_, i) => i !== idx) })}
-                      className="p-2 text-rose-400 hover:text-rose-300"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
           </div>
         )}
 

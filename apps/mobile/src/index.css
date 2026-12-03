@@ -132,7 +132,9 @@ body,
   .animate-dice-shake,
   .animate-dice-land,
   .animate-reveal-bar,
-  .animate-confetti {
+  .animate-confetti,
+  .animate-pulse,
+  .animate-spin {
     animation: none;
   }
 }

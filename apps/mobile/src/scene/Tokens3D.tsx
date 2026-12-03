@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { TOKEN_DEFS, type GameState, type PlayerState, type TokenId } from '@monopoli/shared';
 import { getTokenSlotPosition } from './boardLayout';
 import { liveTokenPositions } from './liveTokenPos';
 import { sfx } from '../audio/sfx';
-import { useGameStore, type MoveLeg } from '../store/gameStore';
+import { useGameStore, type MoveLeg, type PendingMoveBatch } from '../store/gameStore';
 
 function normalizeAngle(a: number): number {
   const twoPi = Math.PI * 2;
@@ -360,7 +360,8 @@ interface AnimatedPlayerTokenProps {
   rolling: boolean;
   diceReveal: boolean;
   speedMultiplier: number;
-  onMoveComplete?: () => void;
+  onMoveStart?: (playerId: string) => void;
+  onMoveComplete?: (playerId: string) => void;
 }
 
 function AnimatedPlayerToken({
@@ -372,6 +373,7 @@ function AnimatedPlayerToken({
   rolling,
   diceReveal,
   speedMultiplier,
+  onMoveStart,
   onMoveComplete,
 }: AnimatedPlayerTokenProps) {
   const groupRef = useRef<THREE.Group>(null);
@@ -381,6 +383,7 @@ function AnimatedPlayerToken({
   const landRippleMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const visualTileRef = useRef<number>(player.position);
   const visualJailRef = useRef<boolean>(player.inJail);
+  const lastConsumedSeqRef = useRef<number>(0);
   const hopQueueRef = useRef<Array<{ pos: [number, number, number]; teleport?: boolean }>>([]);
   const fromPosRef = useRef(new THREE.Vector3(tx, ty, tz));
   const toPosRef = useRef(new THREE.Vector3(tx, ty, tz));
@@ -391,8 +394,23 @@ function AnimatedPlayerToken({
   const facingYawRef = useRef(0);
   const hopStepRef = useRef(0);
   const tmpTarget = useRef(new THREE.Vector3());
+  const onMoveStartRef = useRef(onMoveStart);
+  onMoveStartRef.current = onMoveStart;
   const onMoveCompleteRef = useRef(onMoveComplete);
   onMoveCompleteRef.current = onMoveComplete;
+
+  // Subscribe to pendingMoveLegs for this player so same-tile round-trip moves
+  // (e.g., tile 4 -> Kesempatan -> back 3 steps -> tile 4) still trigger animation & consume legs.
+  const pendingLegs = useGameStore((s) => s.pendingMoveLegs[player.id]);
+
+  // Initialize Three.js group position once on mount; useFrame owns position afterward so
+  // React re-renders during ROLL_DICE / diceReveal NEVER teleport the token to its destination.
+  useLayoutEffect(() => {
+    if (groupRef.current) {
+      groupRef.current.position.set(tx, ty, tz);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     liveTokenPositions.set(player.id, new THREE.Vector3(tx, ty, tz));
@@ -405,7 +423,26 @@ function AnimatedPlayerToken({
     const prevTile = visualTileRef.current;
     const prevJail = visualJailRef.current;
     const nextTile = player.position;
-    const legs: MoveLeg[] | undefined = useGameStore.getState().consumeMoveLegs(player.id);
+
+    // Defense-in-depth: peek pending batch before consuming so we NEVER consume legs
+    // against a stale player.position / [tx, ty, tz] or replay the same moveSeq twice.
+    const peekedBatch: PendingMoveBatch | undefined = useGameStore.getState().pendingMoveLegs[player.id];
+    if (
+      peekedBatch &&
+      peekedBatch.legs.length > 0 &&
+      peekedBatch.legs[peekedBatch.legs.length - 1].to !== nextTile
+    ) {
+      return;
+    }
+
+    const batch: PendingMoveBatch | undefined = useGameStore.getState().consumeMoveLegs(player.id);
+    if (batch && batch.seq <= lastConsumedSeqRef.current) {
+      return;
+    }
+    if (batch) {
+      lastConsumedSeqRef.current = batch.seq;
+    }
+    const legs: MoveLeg[] | undefined = batch?.legs;
 
     if (prevTile === nextTile && prevJail === player.inJail && (!legs || legs.length === 0)) {
       if (!activeMoveRef.current && hopQueueRef.current.length === 0 && hopProgressRef.current >= 1) {
@@ -457,13 +494,14 @@ function AnimatedPlayerToken({
     if (waypoints.length === 0) {
       toPosRef.current.set(tx, ty, tz);
       activeMoveRef.current = false;
-      onMoveCompleteRef.current?.();
+      onMoveCompleteRef.current?.(player.id);
     } else {
       hopQueueRef.current = activeMoveRef.current ? [...hopQueueRef.current, ...waypoints] : waypoints;
       if (!activeMoveRef.current) hopStepRef.current = 0;
       activeMoveRef.current = true;
+      onMoveStartRef.current?.(player.id);
     }
-  }, [player.id, player.position, player.inJail, tx, ty, tz]);
+  }, [player.id, player.position, player.inJail, tx, ty, tz, pendingLegs]);
 
   useFrame(({ clock }, delta) => {
     if (!groupRef.current) return;
@@ -513,7 +551,7 @@ function AnimatedPlayerToken({
 
       if (t >= 1) {
         landSquashRef.current = 1;
-        if (hopQueueRef.current.length > 0) {
+        if (hopQueueRef.current.length > 0 && !rolling && !diceReveal) {
           const next = hopQueueRef.current.shift()!;
           fromPosRef.current.copy(toPosRef.current);
           toPosRef.current.set(next.pos[0], next.pos[1], next.pos[2]);
@@ -525,10 +563,10 @@ function AnimatedPlayerToken({
             facingYawRef.current = Math.atan2(dx, dz);
           }
           sfx.playHop(hopStepRef.current++);
-        } else if (activeMoveRef.current) {
+        } else if (hopQueueRef.current.length === 0 && activeMoveRef.current) {
           activeMoveRef.current = false;
           currentTeleportRef.current = false;
-          onMoveCompleteRef.current?.();
+          onMoveCompleteRef.current?.(player.id);
         }
       }
     } else {
@@ -576,7 +614,7 @@ function AnimatedPlayerToken({
   });
 
   return (
-    <group ref={groupRef} position={[tx, ty, tz]}>
+    <group ref={groupRef}>
       {isCurrent && (
         <mesh ref={ringRef} position={[0, -0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[0.27, 0.36, 24]} />
@@ -634,6 +672,29 @@ interface Tokens3DProps {
 export function Tokens3D({ state, rolling, diceReveal, speedMultiplier, onMoveComplete }: Tokens3DProps) {
   const activePlayers = state.players.filter((p) => !p.bankrupt);
   const currentId = state.players[state.currentPlayerIndex]?.id;
+  const activeMovingIdsRef = useRef<Set<string>>(new Set());
+  const rollingRef = useRef(rolling);
+  rollingRef.current = rolling;
+  const diceRevealRef = useRef(diceReveal);
+  diceRevealRef.current = diceReveal;
+  const onMoveCompleteRef = useRef(onMoveComplete);
+  onMoveCompleteRef.current = onMoveComplete;
+
+  const handleTokenMoveStart = useCallback((playerId: string) => {
+    activeMovingIdsRef.current.add(playerId);
+  }, []);
+
+  const handleTokenMoveComplete = useCallback((playerId: string) => {
+    activeMovingIdsRef.current.delete(playerId);
+    if (
+      activeMovingIdsRef.current.size === 0 &&
+      !rollingRef.current &&
+      !diceRevealRef.current &&
+      Object.keys(useGameStore.getState().pendingMoveLegs).length === 0
+    ) {
+      onMoveCompleteRef.current();
+    }
+  }, []);
 
   return (
     <group>
@@ -654,7 +715,8 @@ export function Tokens3D({ state, rolling, diceReveal, speedMultiplier, onMoveCo
             rolling={rolling}
             diceReveal={diceReveal}
             speedMultiplier={speedMultiplier}
-            onMoveComplete={onMoveComplete}
+            onMoveStart={handleTokenMoveStart}
+            onMoveComplete={handleTokenMoveComplete}
           />
         );
       })}

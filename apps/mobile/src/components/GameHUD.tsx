@@ -15,10 +15,12 @@ import {
   Building2,
   Camera,
   Clock,
+  Crosshair,
   Dices,
   FastForward,
   Handshake,
   Home,
+  MapPin,
   MessageCircle,
   Moon,
   Music,
@@ -29,6 +31,7 @@ import {
   Sunset,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
@@ -52,11 +55,13 @@ export function GameHUD() {
     playType,
     profile,
     room,
+    pendingRollActionId,
     rolling,
     diceReveal,
     isAnimatingMove,
     cameraMode,
     setCameraMode,
+    triggerCameraFocus,
     timeOfDay,
     cycleTimeOfDay,
     muted,
@@ -72,14 +77,17 @@ export function GameHUD() {
     aiSpeed,
     toggleAiSpeed,
     dispatchAction,
+    extendOnlineTradeTime,
     setShowManageModal,
     setShowTradeModal,
     setShowChatDrawer,
     setInspectedTile,
+    highlightedOwnerId,
+    setHighlightedOwnerId,
+    toggleHighlightedOwner,
+    cashPopups,
     unreadChat,
     goHome,
-    passAndPlayHandoff,
-    dismissHandoff,
   } = useGameStore();
 
   const [showLogDrawer, setShowLogDrawer] = useState(false);
@@ -120,6 +128,15 @@ export function GameHUD() {
   }, [gameState?.players.length]);
 
   useEffect(() => {
+    if (!showLogDrawer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowLogDrawer(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showLogDrawer]);
+
+  useEffect(() => {
     if (playType !== 'online' || !room?.turnDeadline) return;
     const t = window.setInterval(() => setNowMs(Date.now()), 500);
     return () => window.clearInterval(t);
@@ -128,16 +145,25 @@ export function GameHUD() {
   if (!gameState) return null;
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
-  const isMyTurn =
-    playType === 'pass_and_play'
-      ? !currentPlayer.isAI
-      : currentPlayer.id === profile.playerId && !currentPlayer.isAI;
+  const isMyTurn = currentPlayer.id === profile.playerId && !currentPlayer.isAI;
+  const isPlayerOffline = (p: (typeof gameState.players)[number]): boolean => {
+    if (playType !== 'online' || p.isAI || p.bankrupt) return false;
+    const roomPlayer = room?.players.find((rp) => rp.id === p.id);
+    return !p.connected || (roomPlayer ? !roomPlayer.connected : false);
+  };
+  const isCurrentPlayerOffline = isPlayerOffline(currentPlayer);
 
-  const isBusy = rolling || diceReveal || isAnimatingMove;
+  const isBusy = rolling || diceReveal || isAnimatingMove || Boolean(pendingRollActionId);
   const turnSecondsLeft =
     playType === 'online' && room?.turnDeadline
       ? Math.max(0, Math.ceil((room.turnDeadline - nowMs) / 1000))
       : null;
+  const highlightedOwner = highlightedOwnerId
+    ? gameState.players.find((pl) => pl.id === highlightedOwnerId) ?? null
+    : null;
+  const highlightedOwnerCount = highlightedOwner
+    ? Object.values(gameState.properties).filter((pr) => pr.ownerId === highlightedOwner.id).length
+    : 0;
 
   const currentTile = BOARD_TILES[currentPlayer.position];
   const canManageOrTrade =
@@ -160,26 +186,11 @@ export function GameHUD() {
 
   return (
     <>
-      {/* Pass & Play Handoff Curtain */}
-      {passAndPlayHandoff && (
-        <div className="fixed inset-0 z-50 bg-[#0C1917]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-pop-in">
-          <div className="text-xs uppercase tracking-widest text-amber-300 font-semibold">Pass &amp; Play</div>
-          <h2 className="font-display text-3xl font-bold mt-2">Serahkan HP ke {passAndPlayHandoff}</h2>
-          <button
-            type="button"
-            onClick={dismissHandoff}
-            className="mt-6 px-8 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-base shadow-xl"
-          >
-            Saya Siap Main!
-          </button>
-        </div>
-      )}
-
       {/* Top Overlay: Player Cards + Utility Buttons */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-pad p-2.5 flex flex-col gap-2">
         <div ref={topHudRef} className="flex flex-col gap-2">
           <div className="flex flex-col-reverse sm:flex-row sm:items-start sm:justify-between gap-2">
-          {/* 4 Player Strip (clickable for full portfolio inspection) */}
+          {/* 4 Player Strip (clickable for portfolio inspection + quick board owner highlight) */}
           <div className="pointer-events-auto flex gap-1.5 overflow-x-auto w-full sm:max-w-[70%] pb-1">
             {gameState.players.map((p, idx) => {
               const active = idx === gameState.currentPlayerIndex;
@@ -188,68 +199,130 @@ export function GameHUD() {
               const monopolyGroups = (Object.keys(COLOR_GROUP_TILES) as ColorGroup[]).filter((g) =>
                 ownsFullColorGroup(gameState, p.id, g),
               );
+              const isHighlighted = highlightedOwnerId === p.id;
+              const isOffline = isPlayerOffline(p);
+              const latestDelta = [...cashPopups].reverse().find((c) => c.playerId === p.id);
               return (
-                <button
+                <div
                   key={p.id}
-                  type="button"
-                  onClick={() => setSelectedPlayerId(p.id)}
-                  title={`Lihat aset ${p.name}`}
-                  className={`text-left shrink-0 px-2.5 py-1.5 rounded-xl backdrop-blur-md border transition cursor-pointer ${
+                  className={`relative shrink-0 rounded-xl backdrop-blur-md border transition flex items-stretch overflow-hidden ${
                     p.bankrupt
                       ? 'bg-[#0C1917]/55 border-white/5 opacity-45 line-through'
-                      : active
-                        ? 'bg-[#132623]/95 border-amber-400 shadow-lg shadow-amber-500/20 ring-1 ring-amber-400/40'
-                        : 'bg-[#0C1917]/80 border-white/15 hover:border-amber-400/40'
+                      : isOffline
+                        ? active
+                          ? 'bg-[#0C1917]/70 border-rose-400/75 opacity-60 ring-1 ring-rose-400/40'
+                          : 'bg-[#0C1917]/65 border-rose-400/45 opacity-55 hover:opacity-80'
+                        : isHighlighted
+                          ? 'bg-[#132623]/95 border-2 shadow-lg ring-2 ring-white/40'
+                          : active
+                            ? 'bg-[#132623]/95 border-amber-400 shadow-lg shadow-amber-500/20 ring-1 ring-amber-400/40'
+                            : 'bg-[#0C1917]/80 border-white/15 hover:border-amber-400/40'
                   }`}
+                  style={isHighlighted && !isOffline ? { borderColor: p.color } : undefined}
                 >
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="w-4 h-4 rounded-md shrink-0 flex items-center justify-center text-[10px] border border-white/25"
-                      style={{ backgroundColor: `${p.color}55`, borderColor: p.color }}
-                    >
-                      {TOKEN_BADGE[p.token]}
-                    </span>
-                    <span className="text-xs font-bold truncate max-w-[74px]">{p.name}</span>
-                    {active && !p.bankrupt && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-                    )}
-                    {p.inJail && (
-                      <span className="text-[9px] px-1 rounded bg-orange-500/25 text-orange-300 font-bold">
-                        ⛓️{p.jailTurns}/3
+                  {/* Solid vertical owner color identity bar */}
+                  <span
+                    className={`w-1.5 shrink-0 ${isOffline ? 'grayscale opacity-70' : ''}`}
+                    style={{ backgroundColor: p.color }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlayerId(p.id)}
+                    title={isOffline ? `${p.name} sedang offline — klik untuk lihat aset` : `Lihat aset ${p.name}`}
+                    className="text-left px-2 py-1.5 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`w-4 h-4 rounded-md shrink-0 flex items-center justify-center text-[10px] border border-white/25 ${
+                          isOffline ? 'grayscale' : ''
+                        }`}
+                        style={{ backgroundColor: `${p.color}66`, borderColor: p.color }}
+                      >
+                        {TOKEN_BADGE[p.token]}
                       </span>
-                    )}
-                    {p.freeJailCards > 0 && <span className="text-[9px]">🪪</span>}
-                    {monopolyGroups.length > 0 && (
-                      <span className="text-[9px] text-amber-300 font-extrabold">★{monopolyGroups.length}</span>
-                    )}
-                  </div>
-                  <div className="text-[11px] font-extrabold text-amber-300 mt-0.5">
-                    {formatRupiah(p.cash, true)}
-                  </div>
-                  {!p.bankrupt && (
-                    <div className="text-[9px] text-emerald-300/85 font-semibold">
-                      Aset: {formatRupiah(netWorth, true)}
-                    </div>
-                  )}
-                  {pProps.length > 0 && (
-                    <div className="flex flex-wrap gap-0.5 mt-1 max-w-[96px]">
-                      {pProps.slice(0, 10).map((pr) => {
-                        const t = BOARD_TILES[pr.tileIndex];
-                        return (
-                          <span
-                            key={pr.tileIndex}
-                            title={t.name}
-                            className={`w-2 h-2 rounded-sm ${pr.mortgaged ? 'opacity-35' : ''}`}
-                            style={{ backgroundColor: t.group ? COLOR_GROUP_HEX[t.group] : '#94A3B8' }}
-                          />
-                        );
-                      })}
-                      {pProps.length > 10 && (
-                        <span className="text-[8px] text-slate-400 leading-none">+{pProps.length - 10}</span>
+                      <span className="text-xs font-bold truncate max-w-[74px]">{p.name}</span>
+                      {isOffline && (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-500/30 border border-rose-400/70 text-rose-100 text-[9px] font-extrabold uppercase tracking-wide shrink-0"
+                          aria-label={`${p.name} sedang offline`}
+                        >
+                          <WifiOff className="w-2.5 h-2.5" />
+                          Offline
+                        </span>
+                      )}
+                      {active && !p.bankrupt && !isOffline && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 motion-safe:animate-pulse shrink-0" />
+                      )}
+                      {p.inJail && (
+                        <span className="text-[9px] px-1 rounded bg-orange-500/25 text-orange-300 font-bold">
+                          ⛓️{p.jailTurns}/3
+                        </span>
+                      )}
+                      {p.freeJailCards > 0 && <span className="text-[9px]">🪪</span>}
+                      {monopolyGroups.length > 0 && (
+                        <span className="text-[9px] text-amber-300 font-extrabold">★{monopolyGroups.length}</span>
                       )}
                     </div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="text-[11px] font-extrabold text-amber-300">
+                        {formatRupiah(p.cash, true)}
+                      </span>
+                      {latestDelta && (
+                        <span
+                          className={`px-1.5 py-0.2 rounded-full text-[9px] font-extrabold animate-pop-in ${
+                            latestDelta.delta > 0
+                              ? 'bg-emerald-500/25 text-emerald-300'
+                              : 'bg-rose-500/25 text-rose-300'
+                          }`}
+                        >
+                          {latestDelta.delta > 0 ? '+' : ''}
+                          {formatRupiah(latestDelta.delta, true)}
+                        </span>
+                      )}
+                    </div>
+                    {!p.bankrupt && (
+                      <div className="flex items-center gap-1.5 text-[9px] text-emerald-300/85 font-semibold">
+                        <span>Aset: {formatRupiah(netWorth, true)}</span>
+                        <span className="text-slate-400">•</span>
+                        <span className="text-slate-200 font-bold">🏠 {pProps.length}</span>
+                      </div>
+                    )}
+                    {pProps.length > 0 && (
+                      <div className="flex flex-wrap gap-0.5 mt-1 max-w-[96px]">
+                        {pProps.slice(0, 10).map((pr) => {
+                          const t = BOARD_TILES[pr.tileIndex];
+                          return (
+                            <span
+                              key={pr.tileIndex}
+                              title={t.name}
+                              className={`w-2 h-2 rounded-sm ${pr.mortgaged ? 'opacity-35' : ''}`}
+                              style={{ backgroundColor: t.group ? COLOR_GROUP_HEX[t.group] : '#94A3B8' }}
+                            />
+                          );
+                        })}
+                        {pProps.length > 10 && (
+                          <span className="text-[8px] text-slate-400 leading-none">+{pProps.length - 10}</span>
+                        )}
+                      </div>
+                    )}
+                  </button>
+                  {!p.bankrupt && pProps.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleHighlightedOwner(p.id)}
+                      title={isHighlighted ? `Hapus sorotan daerah ${p.name}` : `Sorot daerah ${p.name} di papan`}
+                      aria-label={isHighlighted ? `Hapus sorotan daerah ${p.name}` : `Sorot daerah ${p.name} di papan`}
+                      aria-pressed={isHighlighted}
+                      className={`px-1.5 border-l border-white/10 flex items-center justify-center transition cursor-pointer ${
+                        isHighlighted
+                          ? 'bg-amber-400/25 text-amber-200'
+                          : 'bg-white/5 hover:bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
+                    </button>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -261,6 +334,8 @@ export function GameHUD() {
                 type="button"
                 onClick={toggleAiSpeed}
                 title={`Kecepatan AI: ${aiSpeed}x`}
+                aria-label={`Ubah kecepatan AI, saat ini ${aiSpeed}x`}
+                aria-pressed={aiSpeed === 2}
                 className={`px-2 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-0.5 ${
                   aiSpeed === 2
                     ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
@@ -275,6 +350,7 @@ export function GameHUD() {
               type="button"
               onClick={cycleTimeOfDay}
               title={`Suasana: ${timeLabel}`}
+              aria-label={`Ganti suasana waktu, saat ini ${timeLabel}`}
               className={`px-2 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-1 ${
                 timeOfDay === 'night'
                   ? 'bg-[#0C1917]/95 border-sky-400/50 text-sky-200'
@@ -294,8 +370,18 @@ export function GameHUD() {
             </button>
             <button
               type="button"
+              onClick={triggerCameraFocus}
+              title="Fokus ke Bidak Aktif"
+              aria-label="Fokus kamera ke bidak aktif"
+              className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-amber-300 hover:bg-[#132623]"
+            >
+              <Crosshair className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={cycleCamera}
               title={`Kamera: ${cameraLabel[cameraMode]}`}
+              aria-label={`Ganti sudut kamera, saat ini ${cameraLabel[cameraMode]}`}
               className="px-2 py-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200 hover:bg-[#132623] flex items-center gap-1 text-[11px] font-bold"
             >
               <Camera className="w-3.5 h-3.5" />
@@ -305,6 +391,8 @@ export function GameHUD() {
               type="button"
               onClick={toggleBgm}
               title="Musik Latar"
+              aria-label={bgmOn ? 'Matikan musik latar' : 'Nyalakan musik latar'}
+              aria-pressed={bgmOn}
               className={`p-2 rounded-xl border ${
                 bgmOn ? 'bg-amber-400/25 border-amber-400 text-amber-200' : 'bg-[#0C1917]/85 border-white/15 text-slate-300'
               }`}
@@ -316,6 +404,7 @@ export function GameHUD() {
               onClick={toggleMute}
               title="Suara"
               aria-label={muted ? 'Nyalakan suara' : 'Bisukan suara'}
+              aria-pressed={muted}
               className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200"
             >
               {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
@@ -348,6 +437,7 @@ export function GameHUD() {
               type="button"
               onClick={() => setConfirmExit(true)}
               title="Menu Utama"
+              aria-label="Keluar ke menu utama"
               className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200"
             >
               <Home className="w-4 h-4" />
@@ -356,7 +446,7 @@ export function GameHUD() {
         </div>
 
         {/* Live Ticker (clickable to open log history) & Free Parking Pot */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setShowLogDrawer((v) => !v)}
@@ -368,11 +458,27 @@ export function GameHUD() {
               {gameState.logs[gameState.logs.length - 1] ?? `Giliran ${currentPlayer.name}`}
             </span>
           </button>
-          {gameState.houseRules.freeParkingPot && gameState.freeParkingPot > 0 && (
-            <div className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold">
-              🅿️ Pot: {formatRupiah(gameState.freeParkingPot, true)}
-            </div>
-          )}
+          <div className="flex items-center gap-1.5">
+            {highlightedOwner && (
+              <button
+                type="button"
+                onClick={() => setHighlightedOwnerId(null)}
+                className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0C1917]/95 border text-[11px] font-bold text-white shadow-lg cursor-pointer animate-pop-in"
+                style={{ borderColor: highlightedOwner.color }}
+              >
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: highlightedOwner.color }} />
+                <span>
+                  Sorot: {highlightedOwner.name} ({highlightedOwnerCount})
+                </span>
+                <X className="w-3 h-3 text-slate-300" />
+              </button>
+            )}
+            {gameState.houseRules.freeParkingPot && gameState.freeParkingPot > 0 && (
+              <div className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold">
+                🅿️ Pot: {formatRupiah(gameState.freeParkingPot, true)}
+              </div>
+            )}
+          </div>
         </div>
         </div>
 
@@ -423,11 +529,16 @@ export function GameHUD() {
                 <div className="flex items-center gap-2.5">
                   <span className="w-3.5 h-3.5 rounded-sm shrink-0" style={{ backgroundColor: target.color }} />
                   <div>
-                    <div className="font-display text-lg font-bold flex items-center gap-2">
+                    <div className="font-display text-lg font-bold flex items-center gap-2 flex-wrap">
                       <span>{target.name}</span>
                       {target.isAI && (
                         <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-bold uppercase">
                           AI {target.aiDifficulty ?? 'pintar'}
+                        </span>
+                      )}
+                      {isPlayerOffline(target) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200 text-[10px] font-bold uppercase">
+                          <WifiOff className="w-3 h-3" /> Offline / Terputus
                         </span>
                       )}
                     </div>
@@ -462,8 +573,23 @@ export function GameHUD() {
               </div>
 
               <div className="px-4 pb-4 pt-2 overflow-y-auto space-y-1.5 flex-1 text-xs">
-                <div className="text-[11px] font-bold text-emerald-200/75 mb-1">
-                  Daftar Properti ({ownedList.length})
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="text-xs font-bold text-emerald-200/85">
+                    Daftar Properti ({ownedList.length})
+                  </div>
+                  {ownedList.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleHighlightedOwner(target.id);
+                        setSelectedPlayerId(null);
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold"
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
+                      {highlightedOwnerId === target.id ? 'Hapus Sorotan' : 'Sorot di Papan'}
+                    </button>
+                  )}
                 </div>
                 {ownedList.length === 0 ? (
                   <div className="text-center text-slate-400 py-6">Belum memiliki properti.</div>
@@ -661,11 +787,22 @@ export function GameHUD() {
       {/* Bottom Action Bar (Thumb-Friendly Mobile Controls) */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 safe-pad p-3 flex flex-col sm:flex-row items-center justify-between gap-2">
         {/* Active Tile & Dice Readout */}
-        <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#0C1917]/90 border border-amber-400/25 backdrop-blur-md text-xs shadow-lg">
+        <div
+          className={`pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#0C1917]/90 border backdrop-blur-md text-xs shadow-lg ${
+            isCurrentPlayerOffline ? 'border-rose-400/60' : 'border-amber-400/25'
+          }`}
+        >
           <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 text-amber-300 text-[10px] font-bold">
             #{gameState.turnNumber}
           </span>
-          <span className="font-bold text-amber-300">{currentPlayer.name}</span>
+          <span className={`font-bold ${isCurrentPlayerOffline ? 'text-rose-200' : 'text-amber-300'}`}>
+            {currentPlayer.name}
+          </span>
+          {isCurrentPlayerOffline && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/25 border border-rose-400/60 text-rose-100 text-[10px] font-extrabold uppercase">
+              <WifiOff className="w-3 h-3" /> Offline
+            </span>
+          )}
           <span className="text-slate-400">•</span>
           <span className="text-slate-200 truncate max-w-[130px]">{currentTile.name}</span>
           {gameState.lastDice && (
@@ -712,10 +849,19 @@ export function GameHUD() {
               </button>
               <button
                 type="button"
-                onClick={() => setShowTradeModal(true)}
+                onClick={() => {
+                  extendOnlineTradeTime();
+                  setShowTradeModal(true);
+                }}
                 className="flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-[#132623]/95 hover:bg-[#19332F] border border-sky-400/30 text-xs font-bold shadow-lg"
               >
-                <Handshake className="w-4 h-4 text-sky-400" /> Trade
+                <Handshake className="w-4 h-4 text-sky-400" />
+                <span>Trade</span>
+                {playType === 'online' && room && !room.tradeTimeExtended && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/25 border border-sky-400/40 text-[10px] font-extrabold text-sky-200">
+                    +1m
+                  </span>
+                )}
               </button>
             </>
           )}
@@ -754,15 +900,17 @@ export function GameHUD() {
             >
               <Dices className="w-5 h-5" />
               <span>
-                {rolling
-                  ? 'MENGOCOK...'
-                  : diceReveal
-                    ? 'HASIL DADU...'
-                    : isAnimatingMove
-                      ? 'BERJALAN...'
-                      : currentPlayer.consecutiveDoubles > 0
-                        ? 'LEMPAR LAGI!'
-                        : 'LEMPAR DADU'}
+                {pendingRollActionId
+                  ? 'MENGIRIM...'
+                  : rolling
+                    ? 'MENGOCOK...'
+                    : diceReveal
+                      ? 'HASIL DADU...'
+                      : isAnimatingMove
+                        ? 'BERJALAN...'
+                        : currentPlayer.consecutiveDoubles > 0
+                          ? 'LEMPAR LAGI!'
+                          : 'LEMPAR DADU'}
               </span>
               {!isBusy && (
                 <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 rounded-md bg-slate-950/15 text-[10px] font-sans font-extrabold">
@@ -790,11 +938,27 @@ export function GameHUD() {
           )}
 
           {!isMyTurn && gameState.phase !== 'AUCTION' && gameState.phase !== 'TRADE_PENDING' && (
-            <div className="px-4 py-2.5 rounded-2xl bg-[#0C1917]/85 border border-white/15 text-xs text-emerald-100/85 shadow-lg">
-              {gameState.phase === 'DEBT_RESOLUTION'
-                ? `${currentPlayer.name} sedang melunasi utang...`
-                : `Menunggu ${currentPlayer.name}...`}
-            </div>
+            isCurrentPlayerOffline ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-950/90 border border-rose-400/65 text-xs sm:text-sm text-rose-100 font-semibold shadow-lg backdrop-blur-md max-w-[92vw]"
+              >
+                <WifiOff className="w-4 h-4 text-rose-300 shrink-0" />
+                <span>
+                  Menunggu <strong className="text-white">{currentPlayer.name}</strong> kembali online...
+                  {turnSecondsLeft !== null
+                    ? ` (otomatis lanjut dalam ${turnSecondsLeft}d)`
+                    : ' (otomatis lanjut saat timer habis)'}
+                </span>
+              </div>
+            ) : (
+              <div className="px-4 py-2.5 rounded-2xl bg-[#0C1917]/85 border border-white/15 text-xs text-emerald-100/85 shadow-lg">
+                {gameState.phase === 'DEBT_RESOLUTION'
+                  ? `${currentPlayer.name} sedang melunasi utang...`
+                  : `Menunggu ${currentPlayer.name}...`}
+              </div>
+            )
           )}
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
@@ -233,10 +233,17 @@ function SingleDie({
     }
   });
 
+  useLayoutEffect(() => {
+    if (outerRef.current) {
+      outerRef.current.position.set(position[0], position[1], position[2]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const highlight = (isDouble || diceReveal) && !rolling;
 
   return (
-    <group ref={outerRef} position={position}>
+    <group ref={outerRef}>
       <group ref={cubeRef}>
         <mesh castShadow receiveShadow>
           <boxGeometry args={[DIE_SIZE, DIE_SIZE, DIE_SIZE]} />
@@ -302,6 +309,8 @@ function TrayRevealShockwave({ active, isDouble }: { active: boolean; isDouble: 
 }
 
 const TRAY_STUD_ANGLES = Array.from({ length: 8 }, (_, i) => (i / 8) * Math.PI * 2);
+const DIE1_REST_POS: [number, number, number] = [-0.39, 0.32, 0.04];
+const DIE2_REST_POS: [number, number, number] = [0.39, 0.32, -0.04];
 
 export function Dice3D({
   dice,
@@ -324,6 +333,9 @@ export function Dice3D({
   }, []);
 
   useEffect(() => {
+    Object.values(faceTextures).forEach((tex) => {
+      tex.needsUpdate = true;
+    });
     return () => {
       Object.values(faceTextures).forEach((tex) => tex.dispose());
     };
@@ -370,7 +382,7 @@ export function Dice3D({
         rolling={rolling}
         diceReveal={diceReveal}
         isDouble={isDouble}
-        position={[-0.39, 0.32, 0.04]}
+        position={DIE1_REST_POS}
         restYaw={-0.22}
         spinOffset={1.2}
         faceTextures={faceTextures}
@@ -380,7 +392,7 @@ export function Dice3D({
         rolling={rolling}
         diceReveal={diceReveal}
         isDouble={isDouble}
-        position={[0.39, 0.32, -0.04]}
+        position={DIE2_REST_POS}
         restYaw={0.26}
         spinOffset={-1.5}
         faceTextures={faceTextures}

@@ -4,6 +4,7 @@ import {
   BOARD_TILES,
   COLOR_GROUP_TILES,
   JAIL_FINE,
+  getUnmortgageCost,
 } from './board.js';
 import { canBuildHouse, ownsFullColorGroup } from './engine.js';
 import type { AIDifficulty, GameAction, GameState, TradeOffer } from './types.js';
@@ -38,29 +39,60 @@ function getDifficultyParams(diff: AIDifficulty) {
   }
 }
 
-function estimatePropertyValue(state: GameState, playerId: string, tileIndex: number, diff: AIDifficulty): number {
+function estimatePropertyValue(
+  state: GameState,
+  playerId: string,
+  tileIndex: number,
+  diff: AIDifficulty,
+  mode: 'incoming' | 'outgoing' = 'incoming',
+  counterpartyId?: string,
+): number {
   const tile = BOARD_TILES[tileIndex];
-  const base = tile.price ?? 0;
+  const base = tile?.price ?? 0;
   if (base === 0) return 0;
 
+  const prop = state.properties[tileIndex];
   const params = getDifficultyParams(diff);
-  let value = base;
+  let value = prop?.mortgaged ? Math.max(Math.floor(base * 0.25), base - getUnmortgageCost(base)) : base;
 
   if (tile.group) {
     const groupTiles = COLOR_GROUP_TILES[tile.group];
-    const ownedByMe = groupTiles.filter((idx) => state.properties[idx]?.ownerId === playerId).length;
-    const ownedByOthers = groupTiles.filter(
-      (idx) => state.properties[idx]?.ownerId && state.properties[idx]?.ownerId !== playerId,
-    ).length;
+    const otherTiles = groupTiles.filter((idx) => idx !== tileIndex);
+    const otherOwnedByMe = otherTiles.filter((idx) => state.properties[idx]?.ownerId === playerId).length;
 
-    // Completing a monopoly is hugely valuable
-    if (ownedByMe === groupTiles.length - 1) {
-      value *= params.monopolyBonus * 1.25;
-    } else if (ownedByMe > 0) {
-      value *= params.monopolyBonus;
-    } else if (ownedByOthers === groupTiles.length - 1 && diff !== 'santai') {
-      // Blocking an opponent's monopoly
-      value *= 1.3;
+    // Max tiles in this group held by a single opponent (or specifically counterparty when outgoing)
+    let maxSingleOpponentOwned = 0;
+    const opponentCounts = new Map<string, number>();
+    for (const idx of otherTiles) {
+      const ownerId = state.properties[idx]?.ownerId;
+      if (ownerId && ownerId !== playerId) {
+        const next = (opponentCounts.get(ownerId) ?? 0) + 1;
+        opponentCounts.set(ownerId, next);
+        if (next > maxSingleOpponentOwned) maxSingleOpponentOwned = next;
+      }
+    }
+    const counterpartyOwned = counterpartyId ? (opponentCounts.get(counterpartyId) ?? 0) : maxSingleOpponentOwned;
+
+    if (mode === 'outgoing') {
+      if (otherOwnedByMe === groupTiles.length - 1) {
+        // Giving away a tile breaks AI's own completed monopoly
+        value *= params.monopolyBonus * 1.5;
+      } else if (counterpartyOwned === groupTiles.length - 1 && diff !== 'santai') {
+        // Giving away a tile completes the counterparty's monopoly — demand a steep premium
+        value *= diff === 'taipan' ? 1.75 : 1.6;
+      } else if (otherOwnedByMe > 0) {
+        value *= params.monopolyBonus;
+      }
+    } else {
+      // Completing a monopoly is hugely valuable
+      if (otherOwnedByMe === groupTiles.length - 1) {
+        value *= params.monopolyBonus * 1.25;
+      } else if (otherOwnedByMe > 0) {
+        value *= params.monopolyBonus;
+      } else if (maxSingleOpponentOwned === groupTiles.length - 1 && diff !== 'santai') {
+        // Blocking an opponent's monopoly
+        value *= 1.35;
+      }
     }
   }
   return Math.round(value);
@@ -71,22 +103,23 @@ export function evaluateTradeForAI(state: GameState, playerId: string, offer: Tr
   if (!player) return 'reject';
   const diff = player.aiDifficulty ?? 'pintar';
   const params = getDifficultyParams(diff);
+  const counterpartyId = offer.fromPlayerId === playerId ? offer.toPlayerId : offer.fromPlayerId;
 
   let incomingValue = offer.offerCash + offer.offerJailCards * 500_000;
   for (const idx of offer.offerProperties) {
-    incomingValue += estimatePropertyValue(state, playerId, idx, diff);
+    incomingValue += estimatePropertyValue(state, playerId, idx, diff, 'incoming', counterpartyId);
   }
 
   let outgoingValue = offer.requestCash + offer.requestJailCards * 500_000;
   for (const idx of offer.requestProperties) {
-    outgoingValue += estimatePropertyValue(state, playerId, idx, diff);
+    outgoingValue += estimatePropertyValue(state, playerId, idx, diff, 'outgoing', counterpartyId);
   }
 
   if (outgoingValue === 0) return incomingValue > 0 ? 'accept' : 'reject';
   return incomingValue >= outgoingValue * params.tradeFairnessRatio ? 'accept' : 'reject';
 }
 
-export function decideAIAction(state: GameState, playerId: string): GameAction | null {
+export function decideAIAction(state: GameState, playerId: string, now?: number): GameAction | null {
   if (state.phase === 'GAME_OVER') return null;
   const player = state.players.find((p) => p.id === playerId);
   if (!player || player.bankrupt) return null;
@@ -94,6 +127,7 @@ export function decideAIAction(state: GameState, playerId: string): GameAction |
   const diff = player.aiDifficulty ?? 'pintar';
   const params = getDifficultyParams(diff);
   const current = state.players[state.currentPlayerIndex];
+  const nowField = now !== undefined ? { now } : {};
 
   // 1. Auction phase: any active non-passed non-highest bidder can act
   if (state.phase === 'AUCTION' && state.auction) {
@@ -103,12 +137,12 @@ export function decideAIAction(state: GameState, playerId: string): GameAction |
     }
     const minBid = a.highestBidderId === null ? AUCTION_START_BID : a.currentBid + AUCTION_MIN_INCREMENT;
     const valuation = Math.round(
-      estimatePropertyValue(state, playerId, a.tileIndex, diff) * params.auctionMultiplier,
+      estimatePropertyValue(state, playerId, a.tileIndex, diff, 'incoming') * params.auctionMultiplier,
     );
     const maxAffordable = Math.max(0, player.cash - Math.floor(params.minCashReserve * 0.5));
 
     if (minBid <= valuation && minBid <= maxAffordable) {
-      return { type: 'PLACE_BID', playerId, amount: minBid };
+      return { type: 'PLACE_BID', playerId, amount: minBid, ...nowField };
     }
     return { type: 'PASS_AUCTION', playerId };
   }
@@ -147,20 +181,23 @@ export function decideAIAction(state: GameState, playerId: string): GameAction |
   if (state.phase === 'AWAITING_BUY_DECISION' && state.pendingTileIndex !== null) {
     const tile = BOARD_TILES[state.pendingTileIndex];
     const price = tile.price ?? 0;
-    const val = estimatePropertyValue(state, playerId, state.pendingTileIndex, diff);
+    const val = estimatePropertyValue(state, playerId, state.pendingTileIndex, diff, 'incoming');
     const canComfortablyBuy = player.cash >= price + (diff === 'santai' ? params.minCashReserve : 400_000);
 
     if (player.cash >= price && (canComfortablyBuy || val >= price * 1.25)) {
       return { type: 'BUY_PROPERTY', playerId };
     }
-    return { type: 'DECLINE_PROPERTY', playerId };
+    return { type: 'DECLINE_PROPERTY', playerId, ...nowField };
   }
 
   if (state.phase === 'TURN_END') {
     // Unmortgage if cash is abundant
     if (player.cash > params.buildThreshold + 1_500_000) {
       const mortgaged = Object.values(state.properties).find(
-        (pr) => pr.ownerId === playerId && pr.mortgaged && player.cash >= Math.ceil((BOARD_TILES[pr.tileIndex].price ?? 0) * 0.55) + params.minCashReserve,
+        (pr) =>
+          pr.ownerId === playerId &&
+          pr.mortgaged &&
+          player.cash >= getUnmortgageCost(BOARD_TILES[pr.tileIndex].price ?? 0) + params.minCashReserve,
       );
       if (mortgaged) {
         return { type: 'UNMORTGAGE_PROPERTY', playerId, tileIndex: mortgaged.tileIndex };
@@ -187,14 +224,19 @@ export function decideAIAction(state: GameState, playerId: string): GameAction |
         const ownedByMe = groupTiles.filter((idx) => state.properties[idx]?.ownerId === playerId);
         if (ownedByMe.length !== groupTiles.length - 1) continue;
         const missingIdx = groupTiles.find((idx) => state.properties[idx]?.ownerId !== playerId)!;
-        const ownerId = state.properties[missingIdx]?.ownerId;
+        const missingProp = state.properties[missingIdx];
+        const ownerId = missingProp?.ownerId;
         if (!ownerId) continue;
         const tile = BOARD_TILES[missingIdx];
+        const basePrice = tile.price ?? 1_000_000;
+        const effectiveBase = missingProp.mortgaged
+          ? Math.max(Math.floor(basePrice * 0.25), basePrice - getUnmortgageCost(basePrice))
+          : basePrice;
         const offerCash = Math.min(
           player.cash - params.minCashReserve,
-          Math.round((tile.price ?? 1_000_000) * 2.1),
+          Math.round(effectiveBase * 2.1),
         );
-        if (offerCash >= Math.round((tile.price ?? 0) * 1.4)) {
+        if (offerCash >= Math.round(effectiveBase * 1.4)) {
           return {
             type: 'PROPOSE_TRADE',
             playerId,
@@ -205,6 +247,7 @@ export function decideAIAction(state: GameState, playerId: string): GameAction |
             requestCash: 0,
             requestProperties: [missingIdx],
             requestJailCards: 0,
+            ...nowField,
           };
         }
       }

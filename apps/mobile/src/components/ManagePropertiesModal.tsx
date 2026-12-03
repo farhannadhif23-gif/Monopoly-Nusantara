@@ -5,6 +5,7 @@ import {
   canBuildHouse,
   canSellHouse,
   formatRupiah,
+  getUnmortgageCost,
   ownsFullColorGroup,
 } from '@monopoli/shared';
 import { Home, Minus, Plus, X } from 'lucide-react';
@@ -66,7 +67,7 @@ export function ManagePropertiesModal() {
               tile.group && COLOR_GROUP_TILES[tile.group].some((idx) => (gameState.properties[idx]?.houses ?? 0) > 0),
             );
             const mortgageVal = Math.floor((tile.price ?? 0) * 0.5);
-            const unmortgageCost = Math.ceil((tile.price ?? 0) * 0.55);
+            const unmortgageCost = getUnmortgageCost(tile.price ?? 0);
 
             return (
               <div
@@ -107,6 +108,7 @@ export function ManagePropertiesModal() {
                         <button
                           type="button"
                           disabled={!sellCheck.ok}
+                          aria-label={`Jual bangunan di ${tile.name}`}
                           onClick={() =>
                             dispatchAction({ type: 'SELL_HOUSE', playerId: currentPlayer.id, tileIndex: prop.tileIndex })
                           }
@@ -118,6 +120,7 @@ export function ManagePropertiesModal() {
                         <button
                           type="button"
                           disabled={!buildCheck.ok}
+                          aria-label={`Bangun rumah atau hotel di ${tile.name}`}
                           onClick={() =>
                             dispatchAction({ type: 'BUILD_HOUSE', playerId: currentPlayer.id, tileIndex: prop.tileIndex })
                           }

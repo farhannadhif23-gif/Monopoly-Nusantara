@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
@@ -50,6 +50,7 @@ export function DieFaceSVG({
   const pips = PIP_POSITIONS[value] ?? PIP_POSITIONS[1];
   const isRed = value === 1 || value === 4;
   const pipRadius = value === 1 ? 12.5 : 8.5;
+  const gradId = useId();
 
   return (
     <svg
@@ -60,7 +61,7 @@ export function DieFaceSVG({
       className={`shrink-0 drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)] ${shaking ? 'animate-dice-shake' : 'animate-dice-land'}`}
     >
       <defs>
-        <linearGradient id={`dieBg_${highlight ? 'g' : 'i'}`} x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor={highlight ? '#FEF9C3' : '#FFFDF7'} />
           <stop offset="100%" stopColor={highlight ? '#FDE68A' : '#F1E8D6'} />
         </linearGradient>
@@ -72,7 +73,7 @@ export function DieFaceSVG({
         width="92"
         height="92"
         rx="20"
-        fill={`url(#dieBg_${highlight ? 'g' : 'i'})`}
+        fill={`url(#${gradId})`}
         stroke={highlight ? '#F59E0B' : '#B45309'}
         strokeWidth="5"
       />
@@ -151,6 +152,9 @@ export function DiceRevealOverlay() {
     if (info.sentToJail) {
       badgeText = '3x KEMBAR • MASUK PENJARA!';
       badgeClass = 'bg-rose-500 text-white';
+    } else if (info.freedByFine) {
+      badgeText = 'DENDA PENJARA • BEBAS!';
+      badgeClass = 'bg-emerald-400 text-slate-950';
     } else if (info.freedFromJail) {
       badgeText = 'KEMBAR • BEBAS PENJARA!';
       badgeClass = 'bg-emerald-400 text-slate-950';

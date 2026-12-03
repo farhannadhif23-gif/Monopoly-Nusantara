@@ -15,12 +15,14 @@ import { BuildBurst3D } from './BuildBurst3D';
 interface GameSceneProps {
   state: GameState;
   cameraMode: CameraMode;
+  cameraFocusTrigger: number;
   timeOfDay: TimeOfDay;
   rolling: boolean;
   diceReveal: boolean;
   isAnimatingMove: boolean;
   speedMultiplier: number;
   inspectedTile: number | null;
+  highlightedOwnerId: string | null;
   onTileClick: (tileIndex: number) => void;
   onTokenMoveComplete: () => void;
 }
@@ -120,19 +122,21 @@ function ProceduralEnvironment({ intensity }: { intensity: number }) {
 export function GameScene({
   state,
   cameraMode,
+  cameraFocusTrigger,
   timeOfDay,
   rolling,
   diceReveal,
   isAnimatingMove,
   speedMultiplier,
   inspectedTile,
+  highlightedOwnerId,
   onTileClick,
   onTokenMoveComplete,
 }: GameSceneProps) {
   const atmo = ATMOSPHERE[timeOfDay];
 
   return (
-    <div className="w-full h-full">
+    <div className="w-full h-full touch-none">
       <Canvas
         shadows
         dpr={[1, 2]}
@@ -193,7 +197,13 @@ export function GameScene({
           color={timeOfDay === 'night' ? '#FDE047' : '#FEF3C7'}
         />
 
-        <Board3D state={state} inspectedTile={inspectedTile} timeOfDay={timeOfDay} onTileClick={onTileClick} />
+        <Board3D
+          state={state}
+          inspectedTile={inspectedTile}
+          highlightedOwnerId={highlightedOwnerId}
+          timeOfDay={timeOfDay}
+          onTileClick={onTileClick}
+        />
         <NusantaraDiorama timeOfDay={timeOfDay} />
         <Tokens3D
           state={state}
@@ -207,6 +217,7 @@ export function GameScene({
         <CameraRig
           state={state}
           mode={cameraMode}
+          focusTrigger={cameraFocusTrigger}
           rolling={rolling}
           diceReveal={diceReveal}
           isAnimatingMove={isAnimatingMove}

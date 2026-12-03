@@ -4,12 +4,10 @@ import { useGameStore } from '../store/gameStore';
 import { useModalA11y } from '../hooks/useModalA11y';
 
 export function DebtModal() {
-  const { gameState, playType, profile, dispatchAction } = useGameStore();
+  const { gameState, profile, dispatchAction } = useGameStore();
   const debt = gameState?.phase === 'DEBT_RESOLUTION' ? gameState.debt : null;
   const debtor = debt ? gameState?.players.find((p) => p.id === debt.debtorId) : null;
-  const isMyDebt = Boolean(
-    debt && debtor && !debtor.isAI && (playType === 'pass_and_play' || debtor.id === profile.playerId),
-  );
+  const isMyDebt = Boolean(debt && debtor && !debtor.isAI && debtor.id === profile.playerId);
   const dialogRef = useModalA11y({ active: isMyDebt });
 
   if (!gameState || !debt || !debtor || !isMyDebt) return null;
@@ -23,7 +21,7 @@ export function DebtModal() {
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Pelunasan utang"
+        aria-label="Penyelesaian Utang"
         tabIndex={-1}
         className="w-full max-w-md bg-[#132623] border border-rose-500/60 rounded-3xl p-5 space-y-4 shadow-2xl animate-pop-in focus:outline-none"
       >
