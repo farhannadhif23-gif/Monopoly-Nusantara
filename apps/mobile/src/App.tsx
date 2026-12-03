@@ -5,6 +5,7 @@ import { useGameStore } from './store/gameStore';
 import { HomeScreen } from './components/HomeScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { GameHUD } from './components/GameHUD';
+import { PartyTabletopHUD } from './components/PartyTabletopHUD';
 import { PropertyCardModal } from './components/PropertyCardModal';
 import { AuctionModal } from './components/AuctionModal';
 import { ManagePropertiesModal } from './components/ManagePropertiesModal';
@@ -17,6 +18,7 @@ import { DiceRevealOverlay } from './components/DiceRevealOverlay';
 import { hasActiveModal } from './hooks/useModalA11y';
 import { sfx } from './audio/sfx';
 import { triggerFastForwardHops } from './scene/sceneEffects';
+import { isLocalHumanControlled } from './utils/partyLayout';
 
 const GameScene = lazy(() => import('./scene/GameScene').then((m) => ({ default: m.GameScene })));
 
@@ -27,6 +29,7 @@ export default function App() {
   const gameState = useGameStore((s) => s.gameState);
   const cameraMode = useGameStore((s) => s.cameraMode);
   const cameraFocusTrigger = useGameStore((s) => s.cameraFocusTrigger);
+  const partyCameraFollow = useGameStore((s) => s.partyCameraFollow);
   const timeOfDay = useGameStore((s) => s.timeOfDay);
   const rolling = useGameStore((s) => s.rolling);
   const diceReveal = useGameStore((s) => s.diceReveal);
@@ -111,8 +114,16 @@ export default function App() {
   }, [rolling, diceReveal, isAnimatingMove, queuedCashPopupsCount, queuedRentNoticesCount, flushPostMoveFeedback]);
 
   // Snappy, energetic local AI pacing (PRD v2.0): 1x=650ms, 2x=300ms, 3x Turbo=120ms
+  // Runs in both 'solo' and 'party_local' (for mixed Human + Bot AI tabletop slots!)
   useEffect(() => {
-    if (screen !== 'game' || playType !== 'solo' || !gameState || gameState.phase === 'GAME_OVER') return;
+    if (
+      screen !== 'game' ||
+      (playType !== 'solo' && playType !== 'party_local') ||
+      !gameState ||
+      gameState.phase === 'GAME_OVER'
+    ) {
+      return;
+    }
     if (rolling || diceReveal || isAnimatingMove) return;
     const delayMs = aiSpeed === 3 ? 120 : aiSpeed === 2 ? 300 : 650;
     const timer = window.setTimeout(() => {
@@ -155,7 +166,7 @@ export default function App() {
         return;
       }
       const cur = st.gameState.players[st.gameState.currentPlayerIndex];
-      const isMine = cur.id === st.profile.playerId && !cur.isAI;
+      const isMine = isLocalHumanControlled(st.playType, cur, st.profile.playerId);
       if (!isMine) return;
       if (st.gameState.phase === 'WAITING_ROLL') {
         e.preventDefault();
@@ -252,7 +263,9 @@ export default function App() {
   }
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
-  const speedMultiplier = playType === 'solo' && currentPlayer?.isAI ? aiSpeed : 1;
+  const speedMultiplier = (playType === 'solo' || playType === 'party_local') && currentPlayer?.isAI ? aiSpeed : 1;
+  const effectiveCameraMode =
+    playType === 'party_local' ? (partyCameraFollow ? 'cinematic' : 'tabletop') : cameraMode;
   const animationsSettled = !rolling && !diceReveal && !isAnimatingMove;
 
   return (
@@ -268,7 +281,7 @@ export default function App() {
       >
         <GameScene
           state={gameState}
-          cameraMode={cameraMode}
+          cameraMode={effectiveCameraMode}
           cameraFocusTrigger={cameraFocusTrigger}
           timeOfDay={timeOfDay}
           rolling={rolling}
@@ -282,7 +295,7 @@ export default function App() {
           onFastForward={handleFastForward}
         />
       </Suspense>
-      <GameHUD />
+      {playType === 'party_local' ? <PartyTabletopHUD /> : <GameHUD />}
 
       {/* Tap-to-Fast-Forward cue while token is hopping across tiles */}
       {isAnimatingMove && !rolling && !diceReveal && (
@@ -298,7 +311,7 @@ export default function App() {
       )}
 
       {/* FR-06: Lightweight non-blocking turn transition toast */}
-      {turnToast && !rolling && !diceReveal && !isAnimatingMove && !activeRentNotice && !monopolyBanner && (
+      {turnToast && playType !== 'party_local' && !rolling && !diceReveal && !isAnimatingMove && !activeRentNotice && !monopolyBanner && (
         <div
           role="status"
           aria-live="polite"

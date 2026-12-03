@@ -14,10 +14,12 @@ import {
 import { Eye, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { useModalA11y } from '../hooks/useModalA11y';
+import { getPlayerRotationDeg, isLocalHumanControlled } from '../utils/partyLayout';
 
 export function PropertyCardModal() {
   const {
     gameState,
+    playType,
     profile,
     rolling,
     diceReveal,
@@ -35,7 +37,8 @@ export function PropertyCardModal() {
   }, [pendingIdx, gameState?.turnNumber, gameState?.phase]);
 
   const currentPlayer = gameState?.players[gameState.currentPlayerIndex];
-  const isMyTurn = Boolean(currentPlayer && currentPlayer.id === profile.playerId && !currentPlayer.isAI);
+  const isMyTurn = isLocalHumanControlled(playType, currentPlayer, profile.playerId);
+  const rotateDeg = getPlayerRotationDeg(playType, gameState, currentPlayer?.id);
 
   const isBuyDecision = Boolean(
     gameState &&
@@ -60,11 +63,17 @@ export function PropertyCardModal() {
   // Minimized peek pill so player can inspect the 3D board before deciding to buy/auction
   if (isBuyDecision && peeking) {
     return (
-      <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 animate-pop-in">
+      <div
+        className={`fixed left-1/2 -translate-x-1/2 z-30 animate-pop-in ${
+          rotateDeg === 180 ? 'top-16' : 'bottom-20'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setPeeking(false)}
-          className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-2xl border border-amber-200"
+          className={`flex items-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-2xl border border-amber-200 ${
+            rotateDeg === 180 ? 'rotate-180' : ''
+          }`}
         >
           <Eye className="w-4 h-4" /> Buka Kartu {tile.name} ({formatRupiah(tile.price ?? 0, true)})
         </button>
@@ -76,7 +85,7 @@ export function PropertyCardModal() {
   const owner = prop?.ownerId ? gameState.players.find((p) => p.id === prop.ownerId) : null;
   const headerColor = tile.group ? COLOR_GROUP_HEX[tile.group] : '#0F172A';
   const canAfford = (tile.price ?? 0) <= currentPlayer.cash;
-  const isQuickMode = gameState.mode === 'quick';
+  const isQuickMode = gameState.mode === 'quick' || gameState.mode === 'express_party';
 
   const hasMonopoly = Boolean(owner && tile.group && ownsFullColorGroup(gameState, owner.id, tile.group));
   const ownerPausedInJail = Boolean(owner && gameState.houseRules.noRentInJail && owner.inJail);
@@ -121,7 +130,9 @@ export function PropertyCardModal() {
       onClick={() => {
         if (!isBuyDecision) setInspectedTile(null);
       }}
-      className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className={`fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex justify-center p-0 sm:p-4 ${
+        rotateDeg === 180 ? 'items-start sm:items-center' : 'items-end sm:items-center'
+      }`}
     >
       <div
         ref={dialogRef}
@@ -130,7 +141,9 @@ export function PropertyCardModal() {
         aria-label={`Detail petak ${tile.name}`}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[86dvh] bg-[#132623] border-t sm:border border-amber-400/35 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl animate-pop-in flex flex-col focus:outline-none"
+        className={`w-full sm:max-w-md max-h-[86dvh] bg-[#132623] border-t sm:border border-amber-400/35 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl animate-pop-in flex flex-col focus:outline-none ${
+          rotateDeg === 180 ? 'rotate-180' : ''
+        }`}
       >
         {/* Mobile Drag Handle Indicator */}
         <div className="sm:hidden flex justify-center pt-2 pb-1 bg-black/25" style={{ backgroundColor: headerColor }}>

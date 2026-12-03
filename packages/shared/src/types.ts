@@ -75,7 +75,7 @@ export interface CardDef {
   effect: CardEffect;
 }
 
-export type GameMode = 'classic' | 'quick';
+export type GameMode = 'classic' | 'quick' | 'express_party';
 export type AIDifficulty = 'santai' | 'pintar' | 'taipan';
 
 export interface HouseRules {
@@ -187,6 +187,9 @@ export interface GameState {
   houseRules: HouseRules;
   rngSeed: number;
   turnNumber: number;
+  roundNumber?: number;
+  maxRounds?: number;
+  partyDeadline?: number;
   currentPlayerIndex: number;
   phase: TurnPhase;
   players: PlayerState[];
@@ -251,7 +254,8 @@ export type GameAction =
   | { type: 'PAY_DEBT'; playerId: string }
   | { type: 'AUTO_LIQUIDATE_DEBT'; playerId: string }
   | { type: 'DECLARE_BANKRUPTCY'; playerId: string }
-  | { type: 'END_TURN'; playerId: string };
+  | { type: 'END_TURN'; playerId: string }
+  | { type: 'FINISH_BY_NET_WORTH'; reason?: string };
 
 export type GameEvent =
   | { type: 'DICE_ROLLED'; playerId: string; dice: [number, number]; isDouble: boolean; rollId?: string }

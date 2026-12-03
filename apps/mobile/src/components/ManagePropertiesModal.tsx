@@ -11,9 +11,10 @@ import {
 import { Home, Minus, Plus, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { useModalA11y } from '../hooks/useModalA11y';
+import { getPlayerRotationDeg } from '../utils/partyLayout';
 
 export function ManagePropertiesModal() {
-  const { gameState, showManageModal, setShowManageModal, dispatchAction } = useGameStore();
+  const { gameState, playType, showManageModal, setShowManageModal, dispatchAction } = useGameStore();
   const isOpen = Boolean(showManageModal && gameState);
   const dialogRef = useModalA11y({
     active: isOpen,
@@ -22,6 +23,7 @@ export function ManagePropertiesModal() {
   if (!isOpen || !gameState) return null;
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
+  const rotateDeg = getPlayerRotationDeg(playType, gameState, currentPlayer.id);
   const owned = Object.values(gameState.properties)
     .filter((pr) => pr.ownerId === currentPlayer.id)
     .sort((a, b) => a.tileIndex - b.tileIndex);
@@ -34,7 +36,9 @@ export function ManagePropertiesModal() {
         aria-modal="true"
         aria-label="Kelola Properti"
         tabIndex={-1}
-        className="w-full max-w-lg max-h-[85vh] bg-[#132623] border border-amber-400/30 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in focus:outline-none"
+        className={`w-full max-w-lg max-h-[85vh] bg-[#132623] border border-amber-400/30 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in focus:outline-none ${
+          rotateDeg === 180 ? 'rotate-180' : ''
+        }`}
       >
         <div className="p-4 border-b border-white/10 flex items-center justify-between">
           <div>

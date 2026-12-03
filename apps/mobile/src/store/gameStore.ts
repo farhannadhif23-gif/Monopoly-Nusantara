@@ -78,9 +78,51 @@ function clearOnlineSession() {
 }
 
 interface SavedMatch {
-  playType: 'solo';
+  playType: 'solo' | 'party_local';
   gameState: GameState;
   savedAt: number;
+}
+
+export interface PartySlotConfig {
+  id: string;
+  name: string;
+  token: TokenId;
+  isAI: boolean;
+  aiDifficulty: AIDifficulty;
+}
+
+function createDefaultPartySlots(profile: Profile): PartySlotConfig[] {
+  const otherTokens = TOKEN_DEFS.map((t) => t.id).filter((id) => id !== profile.token);
+  return [
+    {
+      id: profile.playerId,
+      name: profile.playerName.trim() || 'Pemain 1',
+      token: profile.token,
+      isAI: false,
+      aiDifficulty: 'pintar',
+    },
+    {
+      id: 'local_p2',
+      name: 'Pemain 2',
+      token: otherTokens[0] ?? 'komodo',
+      isAI: false,
+      aiDifficulty: 'pintar',
+    },
+    {
+      id: 'local_p3',
+      name: 'Pemain 3',
+      token: otherTokens[1] ?? 'garuda',
+      isAI: false,
+      aiDifficulty: 'pintar',
+    },
+    {
+      id: 'local_p4',
+      name: 'Pemain 4',
+      token: otherTokens[2] ?? 'pinisi',
+      isAI: false,
+      aiDifficulty: 'pintar',
+    },
+  ];
 }
 
 interface Profile {
@@ -145,7 +187,7 @@ function loadSavedMatch(): SavedMatch | null {
     const parsed = JSON.parse(raw) as SavedMatch;
     if (
       parsed &&
-      parsed.playType === 'solo' &&
+      (parsed.playType === 'solo' || parsed.playType === 'party_local') &&
       parsed.gameState &&
       Array.isArray(parsed.gameState.players) &&
       parsed.gameState.players.length >= 2 &&
@@ -162,7 +204,7 @@ function loadSavedMatch(): SavedMatch | null {
   return null;
 }
 
-function persistMatch(playType: 'solo', gameState: GameState) {
+function persistMatch(playType: 'solo' | 'party_local', gameState: GameState) {
   try {
     if (gameState.phase === 'GAME_OVER') {
       localStorage.removeItem(SAVE_KEY);
@@ -614,7 +656,7 @@ function extractMoveLegs(events: GameEvent[]): Record<string, MoveLeg[]> {
 }
 
 export type ScreenName = 'home' | 'lobby' | 'game';
-export type PlayType = 'solo' | 'online';
+export type PlayType = 'solo' | 'party_local' | 'online';
 
 interface GameStore {
   screen: ScreenName;
@@ -667,6 +709,12 @@ interface GameStore {
   offlineAICount: number;
   offlineAIDifficulty: AIDifficulty;
 
+  // Setup config for Mode 1 HP 4 Orang (party_local)
+  partySlotCount: 2 | 3 | 4;
+  partySlots: PartySlotConfig[];
+  partyTurnTimerSec: 0 | 25 | 40;
+  partyCameraFollow: boolean;
+
   setProfile: (patch: Partial<Profile>) => void;
   setServerUrl: (url: string) => void;
   setCameraMode: (mode: CameraMode) => void;
@@ -709,6 +757,10 @@ interface GameStore {
     aiCount?: number;
     aiDifficulty?: AIDifficulty;
   }) => void;
+  setPartySlotCount: (count: 2 | 3 | 4) => void;
+  updatePartySlot: (index: number, patch: Partial<PartySlotConfig>) => void;
+  setPartyTurnTimerSec: (sec: 0 | 25 | 40) => void;
+  togglePartyCameraFollow: () => void;
   startOfflineMatch: () => void;
 
   // Online actions
@@ -751,11 +803,12 @@ function resolveDefaultServerUrl(): string {
 const DEFAULT_SERVER_URL = resolveDefaultServerUrl();
 
 const INITIAL_AUDIO = sfx.getVolumes();
+const INITIAL_PROFILE = loadProfile();
 
 export const useGameStore = create<GameStore>((set, get) => ({
   screen: 'home',
   playType: 'solo',
-  profile: loadProfile(),
+  profile: INITIAL_PROFILE,
   serverUrl: DEFAULT_SERVER_URL,
   socket: null,
   sessionToken: null,
@@ -801,6 +854,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
   offlineHouseRules: { ...DEFAULT_HOUSE_RULES },
   offlineAICount: 3,
   offlineAIDifficulty: 'pintar',
+
+  partySlotCount: 4,
+  partySlots: createDefaultPartySlots(INITIAL_PROFILE),
+  partyTurnTimerSec: 0,
+  partyCameraFollow: false,
 
   setProfile: (patch) =>
     set((s) => {
@@ -982,7 +1040,37 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setShowTradeModal: (showTradeModal) => set({ showTradeModal }),
   setShowChatDrawer: (showChatDrawer) => set((s) => ({ showChatDrawer, unreadChat: showChatDrawer ? 0 : s.unreadChat })),
 
-  openLobby: (playType) => set({ screen: 'lobby', playType, room: null, chatMessages: [], toast: null }),
+  openLobby: (playType) =>
+    set((s) => {
+      if (playType === 'party_local') {
+        const syncedSlots = s.partySlots.map((slot, idx) =>
+          idx === 0
+            ? {
+                ...slot,
+                id: s.profile.playerId,
+                name: s.profile.playerName.trim() || slot.name,
+              }
+            : slot,
+        );
+        return {
+          screen: 'lobby',
+          playType,
+          room: null,
+          chatMessages: [],
+          toast: null,
+          offlineMode: 'express_party',
+          partySlots: syncedSlots,
+        };
+      }
+      return {
+        screen: 'lobby',
+        playType,
+        room: null,
+        chatMessages: [],
+        toast: null,
+        offlineMode: s.offlineMode === 'express_party' ? 'quick' : s.offlineMode,
+      };
+    }),
 
   goHome: () => {
     const s = get();
@@ -1016,10 +1104,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     set((s) => ({
       screen: 'game',
-      playType: 'solo',
-      profile: savedHuman ? { ...s.profile, playerId: savedHuman.id } : s.profile,
+      playType: saved.playType,
+      profile: savedHuman && saved.playType === 'solo' ? { ...s.profile, playerId: savedHuman.id } : s.profile,
       gameState: gs,
       savedMatch: saved,
+      cameraMode: saved.playType === 'party_local' ? 'overview' : s.cameraMode,
       offlineMode: gs.mode,
       offlineHouseRules: { ...gs.houseRules },
       offlineAICount: aiPlayers.length > 0 ? aiPlayers.length : s.offlineAICount,
@@ -1071,33 +1160,80 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offlineAIDifficulty: patch.aiDifficulty ?? s.offlineAIDifficulty,
     })),
 
+  setPartySlotCount: (partySlotCount) => set({ partySlotCount }),
+
+  updatePartySlot: (index, patch) =>
+    set((s) => {
+      const next = s.partySlots.map((slot) => ({ ...slot }));
+      const target = next[index];
+      if (!target) return {};
+      // Prevent duplicate tokens across slots by swapping if another slot holds the chosen token
+      if (patch.token && patch.token !== target.token) {
+        const holderIdx = next.findIndex((sl, idx) => idx !== index && sl.token === patch.token);
+        if (holderIdx >= 0) {
+          next[holderIdx].token = target.token;
+        }
+      }
+      next[index] = { ...target, ...patch };
+      return { partySlots: next };
+    }),
+
+  setPartyTurnTimerSec: (partyTurnTimerSec) => set({ partyTurnTimerSec }),
+
+  togglePartyCameraFollow: () => set((s) => ({ partyCameraFollow: !s.partyCameraFollow })),
+
   startOfflineMatch: () => {
     const s = get();
-    const used = new Set<TokenId>([s.profile.token]);
-    const aiTokens = TOKEN_DEFS.map((t) => t.id).filter((id) => !used.has(id));
-    const aiNames = ['Bot Garuda', 'Bot Komodo', 'Bot Pinisi'];
-    const players: CreatePlayerInput[] = [
-      {
-        id: s.profile.playerId,
-        name: s.profile.playerName.trim() || 'Pemain Nusantara',
-        token: s.profile.token,
-        isAI: false,
-      },
-      ...Array.from({ length: s.offlineAICount }, (_, i) => ({
-        id: `ai_${i + 1}`,
-        name: aiNames[i] ?? `Bot ${i + 1}`,
-        token: aiTokens[i % aiTokens.length],
-        isAI: true,
-        aiDifficulty: s.offlineAIDifficulty,
-      })),
-    ];
+    const isParty = s.playType === 'party_local';
+    let players: CreatePlayerInput[];
+
+    if (isParty) {
+      const activeSlots = s.partySlots.slice(0, s.partySlotCount);
+      const usedTokens = new Set<TokenId>();
+      const allTokenIds = TOKEN_DEFS.map((t) => t.id);
+      players = activeSlots.map((slot, idx) => {
+        let token = slot.token;
+        if (usedTokens.has(token)) {
+          token = allTokenIds.find((t) => !usedTokens.has(t)) ?? allTokenIds[idx % allTokenIds.length];
+        }
+        usedTokens.add(token);
+        const fallbackName = slot.isAI ? `Bot ${idx + 1}` : `Pemain ${idx + 1}`;
+        return {
+          id: slot.id || `local_p${idx + 1}`,
+          name: slot.name.trim() || fallbackName,
+          token,
+          isAI: slot.isAI,
+          aiDifficulty: slot.isAI ? slot.aiDifficulty : undefined,
+        };
+      });
+    } else {
+      const used = new Set<TokenId>([s.profile.token]);
+      const aiTokens = TOKEN_DEFS.map((t) => t.id).filter((id) => !used.has(id));
+      const aiNames = ['Bot Garuda', 'Bot Komodo', 'Bot Pinisi'];
+      players = [
+        {
+          id: s.profile.playerId,
+          name: s.profile.playerName.trim() || 'Pemain Nusantara',
+          token: s.profile.token,
+          isAI: false,
+        },
+        ...Array.from({ length: s.offlineAICount }, (_, i) => ({
+          id: `ai_${i + 1}`,
+          name: aiNames[i] ?? `Bot ${i + 1}`,
+          token: aiTokens[i % aiTokens.length],
+          isAI: true,
+          aiDifficulty: s.offlineAIDifficulty,
+        })),
+      ];
+    }
 
     const gameState = createInitialGameState({
       mode: s.offlineMode,
       houseRules: s.offlineHouseRules,
       players,
     });
-    persistMatch('solo', gameState);
+    const savedPlayType: 'solo' | 'party_local' = isParty ? 'party_local' : 'solo';
+    persistMatch(savedPlayType, gameState);
     const transient = resetTransientMatchState();
     const firstPlayer = gameState.players[gameState.currentPlayerIndex];
     const tSeq = ++turnToastSeq;
@@ -1106,7 +1242,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           id: tSeq,
           playerName: firstPlayer.name,
           playerColor: firstPlayer.color,
-          isMine: firstPlayer.id === s.profile.playerId && !firstPlayer.isAI,
+          isMine: isParty ? !firstPlayer.isAI : firstPlayer.id === s.profile.playerId && !firstPlayer.isAI,
           isOffline: false,
         }
       : null;
@@ -1119,6 +1255,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       screen: 'game',
       gameState,
       savedMatch: loadSavedMatch(),
+      cameraMode: isParty ? 'overview' : s.cameraMode,
       toast: null,
       ...transient,
       turnToast: initialTurnToast,
@@ -1657,7 +1794,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const legs = extractMoveLegs(res.events);
     const moved = Object.keys(legs).length > 0;
     const activeIsAI = Boolean(res.state.players[res.state.currentPlayerIndex]?.isAI);
-    const speedTier = s.playType === 'solo' && activeIsAI ? s.aiSpeed : 1;
+    const speedTier = (s.playType === 'solo' || s.playType === 'party_local') && activeIsAI ? s.aiSpeed : 1;
     const rollMs = speedTier === 3 ? 240 : speedTier === 2 ? 420 : activeIsAI ? 640 : 700;
     const revealMs = speedTier === 3 ? 340 : speedTier === 2 ? 680 : activeIsAI ? 1150 : 1350;
     const diceInfo = extractDiceRevealInfo(res.events, res.state, moved, revealMs);
@@ -1697,7 +1834,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }, rollMs + revealMs);
     }
 
-    persistMatch('solo', res.state);
+    persistMatch(s.playType === 'party_local' ? 'party_local' : 'solo', res.state);
 
     const banner = findNewMonopoly(s.gameState, res.state);
     if (banner) {
@@ -1722,7 +1859,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           id: tSeq,
           playerName: nextPl.name,
           playerColor: nextPl.color,
-          isMine: nextPl.id === s.profile.playerId && !nextPl.isAI,
+          isMine: s.playType === 'party_local' ? !nextPl.isAI : nextPl.id === s.profile.playerId && !nextPl.isAI,
           isOffline: false,
         };
         setTimeout(() => {
@@ -1774,7 +1911,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   stepLocalAI: () => {
     const s = get();
-    if (s.playType !== 'solo' || !s.gameState || s.gameState.phase === 'GAME_OVER') return;
+    if ((s.playType !== 'solo' && s.playType !== 'party_local') || !s.gameState || s.gameState.phase === 'GAME_OVER') return;
     if (s.rolling || s.diceReveal || s.isAnimatingMove) return;
 
     for (const p of s.gameState.players) {

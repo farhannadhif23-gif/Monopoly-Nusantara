@@ -9,6 +9,14 @@ import {
 import { Gavel, WifiOff } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { useModalA11y } from '../hooks/useModalA11y';
+import { getPlayerCorner, isTopPartySeat, type PartyCorner } from '../utils/partyLayout';
+
+const AUCTION_CORNER_POS: Record<PartyCorner, string> = {
+  'bottom-left': 'bottom-3 left-3',
+  'bottom-right': 'bottom-3 right-3',
+  'top-left': 'top-3 left-3',
+  'top-right': 'top-3 right-3',
+};
 
 export function AuctionModal() {
   const { gameState, playType, profile, dispatchAction } = useGameStore();
@@ -56,6 +64,149 @@ export function AuctionModal() {
       !auction.passedPlayerIds.includes(p.id) &&
       p.id === profile.playerId,
   );
+
+  // 4-Corner Simultaneous Multi-Touch Auction Arena for Mode 1 HP 4 Orang (PRD v2.0 §3.3)
+  if (playType === 'party_local') {
+    const bidPlus100 = minBid;
+    const bidPlus500 = minBid + 400_000;
+
+    return (
+      <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs select-none touch-none">
+        {/* Center Dual-Orientation Auction Hub */}
+        <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[260px] sm:w-[320px] rounded-3xl bg-[#132623]/96 border-2 border-amber-400/70 shadow-2xl overflow-hidden animate-pop-in">
+          {/* Mirrored Top Readout for P3/P4 */}
+          <div
+            className="px-4 py-2 rotate-180 border-t border-white/10 text-center"
+            style={{ backgroundColor: `${headerColor}DD` }}
+          >
+            <div className="text-xs font-display font-bold text-white flex items-center justify-center gap-1.5">
+              <Gavel className="w-3.5 h-3.5" /> {tile.name} • <span className="font-mono text-amber-200">{remainingSec}s</span>
+            </div>
+            <div className="text-sm font-display font-extrabold text-amber-200">
+              {auction.currentBid > 0
+                ? `${formatRupiah(auction.currentBid, true)} (${highestBidder?.name ?? ''})`
+                : `Min ${formatRupiah(AUCTION_START_BID, true)}`}
+            </div>
+          </div>
+
+          {/* Countdown Bar */}
+          <div className="w-full h-2 bg-[#0C1917]">
+            <div
+              className={`h-full transition-all duration-200 ${remainingSec <= 4 ? 'bg-rose-500' : 'bg-amber-400'}`}
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+
+          {/* Normal Bottom Readout for P1/P2 */}
+          <div className="px-4 py-2.5 text-center space-y-0.5">
+            <div className="text-[11px] font-bold text-emerald-200/80 uppercase tracking-wider flex items-center justify-center gap-1.5">
+              <Gavel className="w-3.5 h-3.5 text-amber-300" /> Lelang 4-Sudut • {tile.name}
+            </div>
+            <div className="font-display text-2xl font-extrabold text-amber-300">
+              {auction.currentBid > 0 ? formatRupiah(auction.currentBid, true) : 'Belum Ada'}
+            </div>
+            <div className="text-[11px] text-slate-200 flex items-center justify-center gap-1.5">
+              <span>{highestBidder ? `Tertinggi: ${highestBidder.name}` : `Harga: ${formatRupiah(tile.price ?? 0, true)}`}</span>
+              <span className="px-2 py-0.5 rounded-full bg-slate-950/70 text-amber-300 font-mono font-bold">
+                {remainingSec}s
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 2–4 Simultaneous Multi-Touch Player Bidding Corners */}
+        {gameState.players.map((p, idx) => {
+          const corner = getPlayerCorner(idx, gameState.players.length);
+          const topSeat = isTopPartySeat(idx, gameState.players.length);
+          const isLeader = auction.highestBidderId === p.id;
+          const passed = auction.passedPlayerIds.includes(p.id);
+          const disabledPlayer = p.bankrupt || passed;
+
+          return (
+            <div key={p.id} className={`fixed safe-pad ${AUCTION_CORNER_POS[corner]}`}>
+              <div
+                className={`w-[215px] sm:w-[248px] rounded-2xl border-2 p-2.5 shadow-2xl backdrop-blur-md transition ${
+                  topSeat ? 'rotate-180' : ''
+                } ${
+                  disabledPlayer
+                    ? 'bg-[#0C1917]/60 border-white/10 opacity-50'
+                    : isLeader
+                      ? 'bg-emerald-950/95 border-emerald-400 ring-2 ring-emerald-400/40'
+                      : 'bg-[#132623]/95 border-white/25'
+                }`}
+                style={!disabledPlayer && !isLeader ? { borderColor: p.color } : undefined}
+              >
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <span className="font-extrabold text-white flex items-center gap-1.5 truncate">
+                    <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: p.color }} />
+                    <span className="truncate">{p.name}</span>
+                  </span>
+                  <span className="font-bold text-amber-300 shrink-0">{formatRupiah(p.cash, true)}</span>
+                </div>
+
+                {p.bankrupt ? (
+                  <div className="text-center text-[11px] font-bold text-slate-400 py-2">Bangkrut</div>
+                ) : passed ? (
+                  <div className="text-center text-[11px] font-bold text-slate-400 py-2">Sudah Mundur</div>
+                ) : p.isAI ? (
+                  <div className="text-center text-[11px] font-bold text-sky-300 py-2">
+                    {isLeader ? '🤖 AI Penawar Tertinggi!' : '🤖 AI Menimbang Tawaran...'}
+                  </div>
+                ) : isLeader ? (
+                  <div className="text-center text-xs font-extrabold text-emerald-300 py-2 bg-emerald-500/15 rounded-xl border border-emerald-400/40">
+                    ✓ PENAWAR TERTINGGI!
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={p.cash < bidPlus100}
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (p.cash >= bidPlus100) {
+                          dispatchAction({ type: 'PLACE_BID', playerId: p.id, amount: bidPlus100 });
+                        }
+                      }}
+                      className="py-2.5 px-1 rounded-xl font-extrabold text-[11px] text-slate-950 disabled:opacity-35 active:scale-95 transition shadow"
+                      style={{ backgroundColor: '#FACC15' }}
+                    >
+                      {auction.highestBidderId ? '+100rb' : formatRupiah(bidPlus100, true)}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={p.cash < bidPlus500}
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (p.cash >= bidPlus500) {
+                          dispatchAction({ type: 'PLACE_BID', playerId: p.id, amount: bidPlus500 });
+                        }
+                      }}
+                      className="py-2.5 px-1 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-35 text-slate-950 font-extrabold text-[11px] active:scale-95 transition shadow"
+                    >
+                      +500rb
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        dispatchAction({ type: 'PASS_AUCTION', playerId: p.id });
+                      }}
+                      className="py-2.5 px-1 rounded-xl bg-rose-600/85 hover:bg-rose-500 text-white font-bold text-[11px] active:scale-95 transition"
+                    >
+                      Mundur
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">

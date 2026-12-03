@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
+import { getPlayerRotationDeg } from '../utils/partyLayout';
 
 export function CardModal() {
-  const { gameState } = useGameStore();
+  const { gameState, playType } = useGameStore();
   const [dismissedId, setDismissedId] = useState<string | null>(null);
 
   const card = gameState?.lastCard ?? null;
@@ -18,13 +19,21 @@ export function CardModal() {
   if (!card || !key || dismissedId === key) return null;
 
   const isDanaUmum = card.deck === 'dana_umum';
+  const activePlayerId = gameState?.players[gameState.currentPlayerIndex]?.id;
+  const rotateDeg = getPlayerRotationDeg(playType, gameState, activePlayerId);
 
   return (
-    <div className="fixed inset-x-0 top-[calc(var(--hud-top-height,168px)+8px)] z-30 flex justify-center px-4 pointer-events-none">
+    <div
+      className={`fixed inset-x-0 z-30 flex justify-center px-4 pointer-events-none ${
+        playType === 'party_local' ? 'top-1/2 -translate-y-1/2' : 'top-[calc(var(--hud-top-height,168px)+8px)]'
+      }`}
+    >
       <button
         type="button"
         onClick={() => setDismissedId(key)}
         className={`pointer-events-auto text-left w-full max-w-sm rounded-3xl p-4 border-2 shadow-2xl animate-pop-in cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-400 ${
+          rotateDeg === 180 ? 'rotate-180' : ''
+        } ${
           isDanaUmum
             ? 'bg-gradient-to-br from-sky-950 to-[#0C1917] border-sky-400/65 text-sky-50'
             : 'bg-gradient-to-br from-amber-950 to-[#1E1006] border-amber-400/65 text-amber-50'

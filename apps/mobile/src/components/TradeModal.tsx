@@ -3,6 +3,7 @@ import { BOARD_TILES, COLOR_GROUP_HEX, COLOR_GROUP_TILES, formatRupiah } from '@
 import { ArrowLeftRight, Clock, WifiOff, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { useModalA11y } from '../hooks/useModalA11y';
+import { getPlayerRotationDeg, isLocalHumanControlled } from '../utils/partyLayout';
 
 const CASH_CHIPS = [100_000, 500_000, 1_000_000] as const;
 
@@ -73,7 +74,8 @@ export function TradeModal() {
     const offer = gameState.activeTrade;
     const from = gameState.players.find((p) => p.id === offer.fromPlayerId)!;
     const to = gameState.players.find((p) => p.id === offer.toPlayerId)!;
-    const canRespond = !to.isAI && to.id === profile.playerId;
+    const canRespond = isLocalHumanControlled(playType, to, profile.playerId);
+    const receiverRotateDeg = getPlayerRotationDeg(playType, gameState, to.id);
     const isTargetOffline = playType === 'online' && !to.isAI && !to.connected;
 
     const openCounter = () => {
@@ -96,7 +98,9 @@ export function TradeModal() {
           aria-modal="true"
           aria-label="Tawaran Trade Masuk"
           tabIndex={-1}
-          className="w-full max-w-md bg-[#132623] border border-amber-400/40 rounded-3xl p-5 space-y-4 shadow-2xl animate-pop-in focus:outline-none"
+          className={`w-full max-w-md bg-[#132623] border border-amber-400/40 rounded-3xl p-5 space-y-4 shadow-2xl animate-pop-in focus:outline-none ${
+            receiverRotateDeg === 180 ? 'rotate-180' : ''
+          }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-amber-300 font-display text-lg font-bold">
@@ -212,6 +216,7 @@ export function TradeModal() {
   const actor = isCountering
     ? gameState.players.find((p) => p.id === gameState.activeTrade!.toPlayerId)!
     : gameState.players[gameState.currentPlayerIndex];
+  const builderRotateDeg = getPlayerRotationDeg(playType, gameState, actor.id);
 
   const opponents = gameState.players.filter((p) => !p.bankrupt && p.id !== actor.id);
   const selectedTargetId = isCountering
@@ -278,7 +283,9 @@ export function TradeModal() {
         aria-modal="true"
         aria-label={isCountering ? 'Tawar Balik Trade' : 'Ajukan Trade'}
         tabIndex={-1}
-        className="w-full max-w-lg max-h-[88vh] bg-[#132623] border border-amber-400/25 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in focus:outline-none"
+        className={`w-full max-w-lg max-h-[88vh] bg-[#132623] border border-amber-400/25 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in focus:outline-none ${
+          builderRotateDeg === 180 ? 'rotate-180' : ''
+        }`}
       >
         <div className="p-4 border-b border-white/10 flex items-center justify-between gap-2">
           <div className="min-w-0">

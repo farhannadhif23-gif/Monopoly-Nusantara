@@ -79,7 +79,7 @@ function addLog(state: GameState, msg: string): void {
 }
 
 function getHousesPerHotel(state: GameState): number {
-  return state.mode === 'quick' ? 3 : 4;
+  return state.mode === 'quick' || state.mode === 'express_party' ? 3 : 4;
 }
 
 export function ownsFullColorGroup(state: GameState, playerId: string, group: ColorGroup): boolean {
@@ -319,12 +319,16 @@ export function createInitialGameState(config: CreateGameConfig): GameState {
     consecutiveDoubles: 0,
   }));
 
+  const nowMs = config.now ?? Date.now();
   const state: GameState = {
     id: config.id ?? `game_${seed}`,
     mode: config.mode,
     houseRules: { ...config.houseRules },
     rngSeed: seed,
     turnNumber: 1,
+    roundNumber: 1,
+    maxRounds: config.mode === 'express_party' ? 12 : undefined,
+    partyDeadline: config.mode === 'express_party' ? nowMs + 15 * 60_000 : undefined,
     currentPlayerIndex: 0,
     phase: 'WAITING_ROLL',
     players,
@@ -348,8 +352,8 @@ export function createInitialGameState(config: CreateGameConfig): GameState {
     logs: ['Permainan Monopoli Nusantara dimulai!'],
   };
 
-  // Quick Mode: deal 3 free random properties per player without creating any turn-0 color monopoly
-  if (config.mode === 'quick') {
+  // Quick & Express Party Mode: deal 3 free random properties per player without creating any turn-0 color monopoly
+  if (config.mode === 'quick' || config.mode === 'express_party') {
     const ownableIndices = BOARD_TILES.filter(isOwnableTile).map((t) => t.index);
     const shuffled = shuffleArray(ownableIndices, state.rngSeed);
     state.rngSeed = shuffled.nextSeed;
@@ -371,7 +375,12 @@ export function createInitialGameState(config: CreateGameConfig): GameState {
         }
       }
     }
-    addLog(state, 'Quick Mode: Setiap pemain mendapat 3 properti awal gratis!');
+    addLog(
+      state,
+      config.mode === 'express_party'
+        ? 'Express Party (15 Menit / 12 Ronde): Setiap pemain mendapat 3 properti awal gratis!'
+        : 'Quick Mode: Setiap pemain mendapat 3 properti awal gratis!',
+    );
   }
 
   return state;
@@ -381,13 +390,7 @@ function getActivePlayers(state: GameState): PlayerState[] {
   return state.players.filter((p) => !p.bankrupt);
 }
 
-function checkWinCondition(state: GameState, events: GameEvent[], bankruptcyJustOccurred: boolean): boolean {
-  const alive = getActivePlayers(state);
-  const shouldEnd =
-    alive.length <= 1 || (state.mode === 'quick' && bankruptcyJustOccurred && alive.length > 0);
-
-  if (!shouldEnd) return false;
-
+function finalizeGameByNetWorth(state: GameState, events: GameEvent[], reason?: string): void {
   const rankings = state.players
     .map((p) => ({
       playerId: p.id,
@@ -405,12 +408,28 @@ function checkWinCondition(state: GameState, events: GameEvent[], bankruptcyJust
   state.debt = null;
   state.auction = null;
   state.activeTrade = null;
+  state.pendingTileIndex = null;
 
   if (state.winnerId) {
     const winner = state.players.find((p) => p.id === state.winnerId);
-    addLog(state, `🏆 ${winner?.name ?? 'Pemain'} memenangkan Monopoli Nusantara!`);
+    addLog(
+      state,
+      reason
+        ? `🏆 ${reason} — ${winner?.name ?? 'Pemain'} menang dengan kekayaan tertinggi!`
+        : `🏆 ${winner?.name ?? 'Pemain'} memenangkan Monopoli Nusantara!`,
+    );
     events.push({ type: 'GAME_OVER', winnerId: state.winnerId });
   }
+}
+
+function checkWinCondition(state: GameState, events: GameEvent[], bankruptcyJustOccurred: boolean): boolean {
+  const alive = getActivePlayers(state);
+  const isFastWinMode = state.mode === 'quick' || state.mode === 'express_party';
+  const shouldEnd = alive.length <= 1 || (isFastWinMode && bankruptcyJustOccurred && alive.length > 0);
+
+  if (!shouldEnd) return false;
+
+  finalizeGameByNetWorth(state, events);
   return true;
 }
 
@@ -828,12 +847,21 @@ function resolveAuctionNow(state: GameState, events: GameEvent[]): void {
 }
 
 function advanceTurn(state: GameState, events: GameEvent[]): void {
+  const prevIdx = state.currentPlayerIndex;
   const total = state.players.length;
-  let nextIdx = (state.currentPlayerIndex + 1) % total;
+  let nextIdx = (prevIdx + 1) % total;
   let safety = 0;
   while (state.players[nextIdx].bankrupt && safety < total) {
     nextIdx = (nextIdx + 1) % total;
     safety++;
+  }
+  if (nextIdx <= prevIdx) {
+    state.roundNumber = (state.roundNumber ?? 1) + 1;
+    if (state.maxRounds && state.roundNumber > state.maxRounds) {
+      state.roundNumber = state.maxRounds;
+      finalizeGameByNetWorth(state, events, `${state.maxRounds} ronde Express Party selesai`);
+      return;
+    }
   }
   state.currentPlayerIndex = nextIdx;
   state.turnNumber += 1;
@@ -1642,6 +1670,12 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
         return { state: prevState, events: [], error: 'Belum bisa mengakhiri giliran.' };
       }
       advanceTurn(state, events);
+      return { state, events };
+    }
+
+    case 'FINISH_BY_NET_WORTH': {
+      if (state.phase === 'GAME_OVER') return { state: prevState, events: [] };
+      finalizeGameByNetWorth(state, events, action.reason ?? 'Waktu Express Party selesai');
       return { state, events };
     }
   }

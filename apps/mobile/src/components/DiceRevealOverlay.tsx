@@ -100,7 +100,7 @@ export function DieFaceSVG({
 }
 
 export function DiceRevealOverlay() {
-  const { rolling, diceReveal, isAnimatingMove, lastDiceInfo, gameState, dismissDiceReveal } = useGameStore();
+  const { rolling, diceReveal, isAnimatingMove, lastDiceInfo, gameState, playType, dismissDiceReveal } = useGameStore();
   const [shuffleFaces, setShuffleFaces] = useState<[number, number]>([1, 6]);
 
   useEffect(() => {
@@ -115,11 +115,15 @@ export function DiceRevealOverlay() {
 
   const info = lastDiceInfo;
   const activePlayer = gameState.players[gameState.currentPlayerIndex];
+  const posClass =
+    playType === 'party_local'
+      ? 'top-1/2 -translate-y-1/2'
+      : 'top-[calc(var(--hud-top-height,168px)+8px)]';
 
   // Phase 1: Rolling anticipation badge (keeps 3D dice tray in center unobstructed!)
   if (rolling) {
     return (
-      <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--hud-top-height,168px)+8px)] z-30 flex justify-center px-4">
+      <div className={`pointer-events-none fixed inset-x-0 ${posClass} z-30 flex justify-center px-4`}>
         <div className="px-5 py-3 rounded-3xl bg-[#0C1917]/92 border border-amber-400/50 shadow-2xl backdrop-blur-md flex items-center gap-3.5 animate-pop-in">
           <div className="flex items-center gap-2">
             <DieFaceSVG value={shuffleFaces[0]} size={42} shaking />
@@ -167,7 +171,7 @@ export function DiceRevealOverlay() {
     }
 
     return (
-      <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--hud-top-height,168px)+8px)] z-30 flex justify-center px-4">
+      <div className={`pointer-events-none fixed inset-x-0 ${posClass} z-30 flex justify-center px-4`}>
         <button
           type="button"
           onClick={dismissDiceReveal}
@@ -250,7 +254,11 @@ export function DiceRevealOverlay() {
     const [d1, d2] = gameState.lastDice;
     const isDouble = d1 === d2;
     return (
-      <div className="pointer-events-none fixed top-[calc(var(--hud-top-height,168px)+8px)] left-1/2 -translate-x-1/2 z-30 animate-pop-in">
+      <div
+        className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 animate-pop-in ${
+          playType === 'party_local' ? 'top-14' : 'top-[calc(var(--hud-top-height,168px)+8px)]'
+        }`}
+      >
         <div
           className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-xl backdrop-blur-md border ${
             isDouble

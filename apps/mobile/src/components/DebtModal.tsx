@@ -2,12 +2,14 @@ import { BOARD_TILES, COLOR_GROUP_TILES, canSellHouse, formatRupiah } from '@mon
 import { AlertTriangle } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { useModalA11y } from '../hooks/useModalA11y';
+import { getPlayerRotationDeg, isLocalHumanControlled } from '../utils/partyLayout';
 
 export function DebtModal() {
-  const { gameState, profile, dispatchAction } = useGameStore();
+  const { gameState, playType, profile, dispatchAction } = useGameStore();
   const debt = gameState?.phase === 'DEBT_RESOLUTION' ? gameState.debt : null;
   const debtor = debt ? gameState?.players.find((p) => p.id === debt.debtorId) : null;
-  const isMyDebt = Boolean(debt && debtor && !debtor.isAI && debtor.id === profile.playerId);
+  const isMyDebt = Boolean(debt && isLocalHumanControlled(playType, debtor, profile.playerId));
+  const rotateDeg = getPlayerRotationDeg(playType, gameState, debtor?.id);
   const dialogRef = useModalA11y({ active: isMyDebt });
 
   if (!gameState || !debt || !debtor || !isMyDebt) return null;
@@ -23,7 +25,9 @@ export function DebtModal() {
         aria-modal="true"
         aria-label="Penyelesaian Utang"
         tabIndex={-1}
-        className="w-full max-w-md bg-[#132623] border border-rose-500/60 rounded-3xl p-5 space-y-4 shadow-2xl animate-pop-in focus:outline-none"
+        className={`w-full max-w-md bg-[#132623] border border-rose-500/60 rounded-3xl p-5 space-y-4 shadow-2xl animate-pop-in focus:outline-none ${
+          rotateDeg === 180 ? 'rotate-180' : ''
+        }`}
       >
         <div className="flex items-center gap-2 text-rose-400 font-display text-lg font-bold">
           <AlertTriangle className="w-5 h-5" /> Saldo Tidak Cukup!

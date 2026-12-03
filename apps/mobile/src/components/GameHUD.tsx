@@ -175,8 +175,9 @@ export function GameHUD() {
     !isBusy && isMyTurn && (gameState.phase === 'WAITING_ROLL' || gameState.phase === 'TURN_END');
 
   const cycleCamera = () => {
-    const order = ['cinematic', 'overview', 'follow', 'action'] as const;
-    const next = order[(order.indexOf(cameraMode) + 1) % order.length];
+    const order: Array<typeof cameraMode> = ['cinematic', 'overview', 'follow', 'action'];
+    const idx = order.indexOf(cameraMode);
+    const next = order[(idx + 1) % order.length];
     setCameraMode(next);
   };
 
@@ -185,6 +186,7 @@ export function GameHUD() {
     overview: 'Penuh',
     follow: 'Ikut',
     action: 'Aksi',
+    tabletop: 'Meja',
   };
 
   const timeLabel = timeOfDay === 'day' ? 'Siang' : timeOfDay === 'sunset' ? 'Senja' : 'Malam';

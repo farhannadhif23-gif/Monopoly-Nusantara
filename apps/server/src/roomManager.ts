@@ -28,7 +28,7 @@ const AI_POST_ROLL_DELAY_MS = 4_200;
 const MAX_PROCESSED_ACTION_IDS = 100;
 
 const VALID_TOKEN_IDS = new Set<string>(TOKEN_DEFS.map((t) => t.id));
-const VALID_MODES = new Set<string>(['classic', 'quick']);
+const VALID_MODES = new Set<string>(['classic', 'quick', 'express_party']);
 const VALID_AI_DIFFICULTIES = new Set<string>(['santai', 'pintar', 'taipan']);
 
 interface InternalRoom {

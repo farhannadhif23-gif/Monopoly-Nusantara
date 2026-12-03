@@ -1,7 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AIDifficulty, GameMode, HouseRules } from '@monopoli/shared';
-import { ArrowLeft, Bot, Copy, Play, RefreshCw, Trash2, Users, Wifi, WifiOff } from 'lucide-react';
+import { PLAYER_COLORS, TOKEN_DEFS, type AIDifficulty, type GameMode, type HouseRules, type TokenId } from '@monopoli/shared';
+import { ArrowLeft, Bot, Clock, Copy, Play, RefreshCw, Smartphone, Trash2, User, Users, Wifi, WifiOff } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
+import { getPlayerCorner } from '../utils/partyLayout';
+
+const TOKEN_BADGE: Record<TokenId, string> = {
+  bajaj: '🛺',
+  komodo: '🦎',
+  pinisi: '⛵',
+  garuda: '🦅',
+  monas: '🗼',
+  wayang: '🎭',
+  angklung: '🎋',
+  becak: '🚲',
+};
+
+const CORNER_LABEL = {
+  'bottom-left': 'Kiri Bawah (0°)',
+  'bottom-right': 'Kanan Bawah (0°)',
+  'top-left': 'Kiri Atas (180°)',
+  'top-right': 'Kanan Atas (180°)',
+} as const;
 
 interface PublicRoomSummary {
   code: string;
@@ -32,7 +51,13 @@ export function LobbyScreen() {
     offlineHouseRules,
     offlineAICount,
     offlineAIDifficulty,
+    partySlotCount,
+    partySlots,
+    partyTurnTimerSec,
     setOfflineConfig,
+    setPartySlotCount,
+    updatePartySlot,
+    setPartyTurnTimerSec,
     startOfflineMatch,
     createPrivateRoom,
     joinRoomByCode,
@@ -106,8 +131,12 @@ export function LobbyScreen() {
           >
             <ArrowLeft className="w-4 h-4" /> Kembali
           </button>
-          <h2 className="font-display text-xl font-bold text-amber-300">
-            {playType === 'solo' ? 'Lobby Solo vs AI' : 'Lobby Mabar Online'}
+          <h2 className="font-display text-xl font-bold text-amber-300 text-center">
+            {playType === 'party_local'
+              ? 'Mabar 1 HP (Tabletop)'
+              : playType === 'solo'
+                ? 'Lobby Solo vs AI'
+                : 'Lobby Mabar Online'}
           </h2>
           <div className="w-16 text-right">
             {playType === 'online' && (
@@ -312,15 +341,21 @@ export function LobbyScreen() {
           </div>
         )}
 
-        {/* Mode Selection (Classic vs Quick Mode) */}
+        {/* Mode Selection */}
         <div className="bg-[#132623] border border-white/10 rounded-2xl p-4 space-y-3 shadow-lg">
           <div className="text-xs uppercase tracking-wider text-amber-200/80 font-semibold">Mode Permainan</div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className={`grid gap-2.5 ${playType === 'party_local' ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
             {(
-              [
-                ['classic', 'Mode Klasik', 'Aturan penuh sampai 1 pemenang terakhir'],
-                ['quick', 'Quick Mode (15-20 mnt)', '3 properti awal gratis, 3 rumah = Hotel'],
-              ] as const
+              playType === 'party_local'
+                ? ([
+                    ['express_party', 'Express Party (15 Mnt)', '3 properti awal, 12 ronde / 15 mnt, menang via Aset'],
+                    ['quick', 'Quick Mode', '3 properti awal, 3 rumah = Hotel, selesai 1 bangkrut'],
+                    ['classic', 'Mode Klasik', 'Mulai dari nol sampai 1 taipan terakhir'],
+                  ] as const)
+                : ([
+                    ['classic', 'Mode Klasik', 'Aturan penuh sampai 1 pemenang terakhir'],
+                    ['quick', 'Quick Mode (15-20 mnt)', '3 properti awal gratis, 3 rumah = Hotel'],
+                  ] as const)
             ).map(([m, title, sub]) => (
               <button
                 key={m}
@@ -339,6 +374,168 @@ export function LobbyScreen() {
             ))}
           </div>
         </div>
+
+        {/* Mode 1 HP 4 Orang (Tabletop Landscape) Setup */}
+        {playType === 'party_local' && (
+          <div className="bg-[#132623] border border-emerald-400/30 rounded-2xl p-4 space-y-4 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-emerald-300" />
+                <div>
+                  <div className="text-sm font-bold text-emerald-200">Pengaturan 2–4 Pemain (1 HP)</div>
+                  <div className="text-[11px] text-slate-300">
+                    Layout Landscape 2 Atas (180°) + 2 Bawah (0°) — campur Manusia &amp; Bot AI
+                  </div>
+                </div>
+              </div>
+              <div className="flex gap-1.5">
+                {([2, 3, 4] as const).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setPartySlotCount(n)}
+                    className={`px-3 py-1.5 rounded-xl font-bold text-xs transition ${
+                      partySlotCount === n
+                        ? 'bg-emerald-400 text-slate-950 shadow'
+                        : 'bg-[#0C1917] border border-white/10 text-slate-300'
+                    }`}
+                  >
+                    {n} Pemain
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {partySlots.slice(0, partySlotCount).map((slot, idx) => {
+                const corner = getPlayerCorner(idx, partySlotCount);
+                const color = PLAYER_COLORS[idx % PLAYER_COLORS.length];
+                return (
+                  <div
+                    key={slot.id}
+                    className="rounded-2xl bg-[#0C1917]/85 border border-white/10 p-3 space-y-2.5"
+                    style={{ borderLeftWidth: '4px', borderLeftColor: color }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] uppercase tracking-wider font-extrabold text-amber-300">
+                        P{idx + 1} • {CORNER_LABEL[corner]}
+                      </span>
+                      {idx > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updatePartySlot(idx, {
+                              isAI: !slot.isAI,
+                              name:
+                                !slot.isAI && slot.name.startsWith('Pemain')
+                                  ? `Bot ${idx + 1}`
+                                  : slot.isAI && slot.name.startsWith('Bot')
+                                    ? `Pemain ${idx + 1}`
+                                    : slot.name,
+                            })
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                            slot.isAI
+                              ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                              : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                          }`}
+                        >
+                          {slot.isAI ? <Bot className="w-3 h-3" /> : <User className="w-3 h-3" />}
+                          {slot.isAI ? 'Bot AI' : 'Manusia'}
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-400/20 text-amber-200">
+                          <User className="w-3 h-3" /> Host
+                        </span>
+                      )}
+                    </div>
+
+                    <input
+                      aria-label={`Nama Pemain ${idx + 1}`}
+                      value={slot.name}
+                      maxLength={16}
+                      onChange={(e) => updatePartySlot(idx, { name: e.target.value })}
+                      placeholder={`Pemain ${idx + 1}`}
+                      className="w-full px-3 py-1.5 rounded-xl bg-[#132623] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    />
+
+                    {/* Token selector row (auto-swaps to prevent duplicate tokens) */}
+                    <div className="flex flex-wrap gap-1">
+                      {TOKEN_DEFS.map((t) => {
+                        const active = slot.token === t.id;
+                        const takenByOther = partySlots
+                          .slice(0, partySlotCount)
+                          .some((other, oIdx) => oIdx !== idx && other.token === t.id);
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            title={`${t.name}${takenByOther ? ' (tukar dengan pemain lain)' : ''}`}
+                            onClick={() => updatePartySlot(idx, { token: t.id })}
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm border transition ${
+                              active
+                                ? 'bg-amber-400/25 border-amber-400 scale-105'
+                                : takenByOther
+                                  ? 'bg-[#132623]/40 border-white/5 opacity-45 hover:opacity-80'
+                                  : 'bg-[#132623] border-white/10 hover:border-amber-400/50'
+                            }`}
+                          >
+                            {TOKEN_BADGE[t.id]}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {slot.isAI && (
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[11px] text-slate-400">Level AI</span>
+                        <div className="flex gap-1">
+                          {(['santai', 'pintar', 'taipan'] as AIDifficulty[]).map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => updatePartySlot(idx, { aiDifficulty: d })}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold capitalize ${
+                                slot.aiDifficulty === d
+                                  ? 'bg-sky-400 text-slate-950'
+                                  : 'bg-[#132623] text-slate-300 border border-white/10'
+                              }`}
+                            >
+                              {d}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Optional Turn Timer for Party Mode */}
+            <div className="flex items-center justify-between pt-2 border-t border-white/10">
+              <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-amber-300" /> Timer Giliran Mabar
+              </span>
+              <div className="flex gap-1.5">
+                {([0, 25, 40] as const).map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setPartyTurnTimerSec(sec)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                      partyTurnTimerSec === sec
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-[#0C1917] border border-white/10 text-slate-300'
+                    }`}
+                  >
+                    {sec === 0 ? 'Off' : `${sec}d`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Solo AI Settings */}
         {playType === 'solo' && (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { TOKEN_DEFS, type TokenId } from '@monopoli/shared';
-import { BookOpen, Globe, Music, Play, RotateCcw, Sparkles, User, Volume2, VolumeX, X } from 'lucide-react';
+import { BookOpen, Globe, Music, Play, RotateCcw, Smartphone, Sparkles, User, Volume2, VolumeX, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 const TOKEN_BADGE: Record<TokenId, string> = {
@@ -152,7 +152,12 @@ export function HomeScreen() {
                 <div className="text-sm font-bold">Lanjutkan Permainan Tersimpan</div>
                 <div className="text-xs text-emerald-100">
                   Giliran #{savedMatch.gameState.turnNumber} • Mode{' '}
-                  {savedMatch.gameState.mode === 'quick' ? 'Quick' : 'Klasik'}
+                  {savedMatch.gameState.mode === 'express_party'
+                    ? 'Express Party'
+                    : savedMatch.gameState.mode === 'quick'
+                      ? 'Quick'
+                      : 'Klasik'}
+                  {savedMatch.playType === 'party_local' ? ' • Mabar 1 HP' : ''}
                 </div>
               </div>
             </div>
@@ -161,7 +166,20 @@ export function HomeScreen() {
         )}
 
         {/* Mode Buttons */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() => openLobby('party_local')}
+            className="relative flex flex-col items-center justify-center gap-1.5 p-4 rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 hover:from-emerald-400 hover:to-teal-600 border border-emerald-300/50 text-white font-bold shadow-xl shadow-emerald-500/20 active:scale-[0.98] transition"
+          >
+            <span className="absolute -top-2 right-2.5 px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-extrabold uppercase tracking-wider shadow">
+              Tabletop HP
+            </span>
+            <Smartphone className="w-6 h-6" />
+            <span className="text-base font-display">Mabar 1 HP</span>
+            <span className="text-[11px] font-medium text-emerald-100">2–4 Orang + Bot AI</span>
+          </button>
+
           <button
             type="button"
             onClick={() => openLobby('solo')}

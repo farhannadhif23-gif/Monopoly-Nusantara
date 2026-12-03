@@ -8,7 +8,7 @@ import { liveTokenPositions } from './liveTokenPos';
 import { addCameraTrauma, decayCameraTrauma, getCameraTrauma } from './sceneEffects';
 
 export { addCameraTrauma };
-export type CameraMode = 'cinematic' | 'overview' | 'follow' | 'action';
+export type CameraMode = 'cinematic' | 'overview' | 'follow' | 'action' | 'tabletop';
 
 interface CameraRigProps {
   state: GameState;
@@ -55,7 +55,7 @@ export function CameraRig({ state, mode, focusTrigger, rolling, diceReveal, isAn
     }
 
     if (prevMode.current !== mode) {
-      overviewSettling.current = mode === 'overview';
+      overviewSettling.current = mode === 'overview' || mode === 'tabletop';
       focusSettling.current = false;
       userDraggingRef.current = false;
       prevMode.current = mode;
@@ -99,6 +99,12 @@ export function CameraRig({ state, mode, focusTrigger, rolling, diceReveal, isAn
           desiredPos.current.set(0, isPortrait ? 19.2 : 13.5, isPortrait ? 15.2 : 12.2);
           desiredTarget.current.set(0, 0, 0);
         }
+      }
+    } else if (mode === 'tabletop') {
+      if (!userDraggingRef.current) {
+        shouldLerp = true;
+        desiredPos.current.set(0, isPortrait ? 20.5 : 15.6, isPortrait ? 10.5 : 8.6);
+        desiredTarget.current.set(0, 0, 0);
       }
     } else if (mode === 'overview') {
       if (overviewSettling.current) {
