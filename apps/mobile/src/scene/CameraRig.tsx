@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import type { GameState } from '@monopoli/shared';
 import { TILE_TRANSFORMS } from './boardLayout';
 import { liveTokenPositions } from './liveTokenPos';
+import { addCameraTrauma, decayCameraTrauma, getCameraTrauma } from './sceneEffects';
 
+export { addCameraTrauma };
 export type CameraMode = 'cinematic' | 'overview' | 'follow' | 'action';
 
 interface CameraRigProps {
@@ -24,6 +26,7 @@ export function CameraRig({ state, mode, rolling, diceReveal, isAnimatingMove }:
   const prevMode = useRef<CameraMode>(mode);
   const overviewSettling = useRef(false);
   const userDraggingRef = useRef(false);
+  const prevShakeOffset = useRef(new THREE.Vector3(0, 0, 0));
 
   // Resume cinematic framing whenever a new dice roll starts
   useEffect(() => {
@@ -32,7 +35,7 @@ export function CameraRig({ state, mode, rolling, diceReveal, isAnimatingMove }:
     }
   }, [rolling]);
 
-  useFrame((_s, delta) => {
+  useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
     const isPortrait = size.height > size.width;
     const currentPlayer = state.players[state.currentPlayerIndex];
@@ -40,6 +43,12 @@ export function CameraRig({ state, mode, rolling, diceReveal, isAnimatingMove }:
     const livePos = currentPlayer ? liveTokenPositions.get(currentPlayer.id) : undefined;
     const focusX = livePos ? livePos.x : tile.x;
     const focusZ = livePos ? livePos.z : tile.z;
+
+    // Remove previous frame's shake offset before lerping/orbiting so camera never drifts
+    if (prevShakeOffset.current.lengthSq() > 0) {
+      camera.position.sub(prevShakeOffset.current);
+      prevShakeOffset.current.set(0, 0, 0);
+    }
 
     if (prevMode.current !== mode) {
       overviewSettling.current = mode === 'overview';
@@ -104,6 +113,20 @@ export function CameraRig({ state, mode, rolling, diceReveal, isAnimatingMove }:
       ) {
         overviewSettling.current = false;
       }
+    }
+
+    // Apply trauma-based quadratic camera shake
+    const trauma = getCameraTrauma();
+    if (trauma > 0.001) {
+      const t = clock.getElapsedTime();
+      const shake = trauma * trauma;
+      const amp = 0.42 * shake;
+      const ox = (Math.sin(t * 47.3) + Math.cos(t * 29.1) * 0.5) * amp;
+      const oy = (Math.cos(t * 53.7) + Math.sin(t * 31.4) * 0.5) * amp * 0.75;
+      const oz = (Math.sin(t * 41.9 + 1.3) + Math.cos(t * 23.7) * 0.5) * amp;
+      prevShakeOffset.current.set(ox, oy, oz);
+      camera.position.add(prevShakeOffset.current);
+      decayCameraTrauma(dt, 1.65);
     }
   });
 

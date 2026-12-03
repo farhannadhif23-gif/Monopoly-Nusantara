@@ -99,7 +99,7 @@ export function DieFaceSVG({
 }
 
 export function DiceRevealOverlay() {
-  const { rolling, diceReveal, isAnimatingMove, lastDiceInfo, gameState } = useGameStore();
+  const { rolling, diceReveal, isAnimatingMove, lastDiceInfo, gameState, dismissDiceReveal } = useGameStore();
   const [shuffleFaces, setShuffleFaces] = useState<[number, number]>([1, 6]);
 
   useEffect(() => {
@@ -115,14 +115,14 @@ export function DiceRevealOverlay() {
   const info = lastDiceInfo;
   const activePlayer = gameState.players[gameState.currentPlayerIndex];
 
-  // Phase 1: Rolling anticipation badge (never spoils the final roll!)
+  // Phase 1: Rolling anticipation badge (keeps 3D dice tray in center unobstructed!)
   if (rolling) {
     return (
-      <div className="pointer-events-none fixed inset-x-0 top-24 sm:top-28 z-30 flex justify-center px-4">
-        <div className="px-5 py-3.5 rounded-3xl bg-[#0C1917]/92 border border-amber-400/45 shadow-2xl backdrop-blur-md flex items-center gap-4 animate-pop-in">
-          <div className="flex items-center gap-2.5">
-            <DieFaceSVG value={shuffleFaces[0]} size={46} shaking />
-            <DieFaceSVG value={shuffleFaces[1]} size={46} shaking />
+      <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--hud-top-height,168px)+8px)] z-30 flex justify-center px-4">
+        <div className="px-5 py-3 rounded-3xl bg-[#0C1917]/92 border border-amber-400/50 shadow-2xl backdrop-blur-md flex items-center gap-3.5 animate-pop-in">
+          <div className="flex items-center gap-2">
+            <DieFaceSVG value={shuffleFaces[0]} size={42} shaking />
+            <DieFaceSVG value={shuffleFaces[1]} size={42} shaking />
           </div>
           <div className="text-left">
             <div className="flex items-center gap-1.5">
@@ -141,7 +141,7 @@ export function DiceRevealOverlay() {
     );
   }
 
-  // Phase 2: Prominent Dice Reveal Hold (user clearly sees exact dice values before token moves!)
+  // Phase 2: Prominent Dice Reveal Showcase (unmistakable visual reveal BEFORE token moves!)
   if (diceReveal && info) {
     const total = info.dice[0] + info.dice[1];
     const isDouble = info.isDouble;
@@ -163,52 +163,80 @@ export function DiceRevealOverlay() {
     }
 
     return (
-      <div className="pointer-events-none fixed inset-x-0 top-20 sm:top-24 z-30 flex justify-center px-4">
-        <div
-          className={`relative px-6 py-4 rounded-3xl backdrop-blur-md shadow-[0_20px_50px_rgba(0,0,0,0.65)] border-2 animate-pop-in flex flex-col items-center gap-2.5 ${
+      <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--hud-top-height,168px)+8px)] z-30 flex justify-center px-4">
+        <button
+          type="button"
+          onClick={dismissDiceReveal}
+          title="Ketuk untuk langsung gerakkan bidak"
+          className={`pointer-events-auto relative overflow-hidden px-6 py-4 rounded-3xl backdrop-blur-md shadow-[0_24px_60px_rgba(0,0,0,0.72)] border-2 animate-pop-in flex flex-col items-center gap-2.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-300 ${
             info.sentToJail
-              ? 'bg-gradient-to-b from-rose-950/95 to-[#0C1917]/95 border-rose-400/80'
+              ? 'bg-gradient-to-b from-rose-950/96 to-[#0C1917]/96 border-rose-400/85'
               : isDouble
-                ? 'bg-gradient-to-b from-[#2A1A06]/95 to-[#0C1917]/95 border-amber-400 shadow-amber-500/25'
-                : 'bg-gradient-to-b from-[#132623]/95 to-[#0C1917]/95 border-amber-400/55'
+                ? 'bg-gradient-to-b from-[#2E1C06]/96 to-[#0C1917]/96 border-amber-400 shadow-amber-500/30'
+                : 'bg-gradient-to-b from-[#132623]/96 to-[#0C1917]/96 border-amber-400/65'
           }`}
         >
-          <div className="flex items-center gap-2 text-xs font-bold text-emerald-100/90">
-            <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: info.playerColor }} />
+          <div className="flex items-center gap-2 text-xs font-bold text-emerald-100/95">
+            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: info.playerColor }} />
             <span>{info.playerName}</span>
             <span className="text-amber-300/70">•</span>
-            <span className="text-amber-200 uppercase tracking-wider text-[10px]">Hasil Dadu</span>
+            <span className="text-amber-200 uppercase tracking-widest text-[10px] font-extrabold">
+              Dapat Dadu {info.dice[0]} &amp; {info.dice[1]}
+            </span>
           </div>
 
-          <div className="flex items-center gap-3.5">
-            <DieFaceSVG value={info.dice[0]} size={64} highlight={isDouble} />
+          <div className="flex items-center gap-3 sm:gap-4 py-0.5">
+            <DieFaceSVG value={info.dice[0]} size={74} highlight={isDouble} />
             <span className="font-display text-2xl font-bold text-amber-300/90">+</span>
-            <DieFaceSVG value={info.dice[1]} size={64} highlight={isDouble} />
+            <DieFaceSVG value={info.dice[1]} size={74} highlight={isDouble} />
             <span className="font-display text-2xl font-bold text-amber-300/90">=</span>
             <div
-              className={`min-w-[54px] h-[54px] px-2.5 rounded-2xl flex items-center justify-center font-display text-3xl font-extrabold shadow-inner border ${
+              className={`min-w-[60px] h-[60px] px-3 rounded-2xl flex items-center justify-center font-display text-4xl font-extrabold shadow-inner border-2 ${
                 isDouble
-                  ? 'bg-amber-400 text-slate-950 border-amber-200'
-                  : 'bg-[#0C1917] text-amber-300 border-amber-400/40'
+                  ? 'bg-amber-400 text-slate-950 border-amber-100'
+                  : 'bg-[#0C1917] text-amber-300 border-amber-400/50'
               }`}
             >
               {total}
             </div>
           </div>
 
-          {badgeText ? (
+          {badgeText && (
             <div
               className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[11px] font-extrabold tracking-wide shadow-lg ${badgeClass}`}
             >
               <Sparkles className="w-3.5 h-3.5" />
               {badgeText}
             </div>
-          ) : (
-            <div className="text-[11px] font-semibold text-emerald-200/85">
-              Maju <strong className="text-amber-300">{total} petak</strong>
+          )}
+
+          {!info.sentToJail && !info.stayedInJail && (
+            <div className="text-xs font-semibold text-emerald-100/90 flex items-center gap-1.5">
+              <span>
+                Maju <strong className="text-amber-300">{total} petak</strong>
+              </span>
+              {info.destTileName && (
+                <>
+                  <span className="text-emerald-400/70">→</span>
+                  <strong className="text-white">{info.destTileName}</strong>
+                </>
+              )}
             </div>
           )}
-        </div>
+
+          <div className="text-[10px] text-slate-400/90 font-medium">Ketuk untuk langsung jalan</div>
+
+          {/* Smooth countdown progress bar showing hold before token hops */}
+          <div className="absolute inset-x-0 bottom-0 h-1 bg-white/10">
+            <div
+              key={`${info.dice[0]}-${info.dice[1]}-${info.playerName}`}
+              className={`h-full animate-reveal-bar ${
+                info.sentToJail ? 'bg-rose-400' : isDouble ? 'bg-amber-300' : 'bg-emerald-400'
+              }`}
+              style={{ animationDuration: `${info.revealDurationMs}ms` }}
+            />
+          </div>
+        </button>
       </div>
     );
   }
@@ -218,7 +246,7 @@ export function DiceRevealOverlay() {
     const [d1, d2] = gameState.lastDice;
     const isDouble = d1 === d2;
     return (
-      <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-30 animate-pop-in">
+      <div className="pointer-events-none fixed top-[calc(var(--hud-top-height,168px)+8px)] left-1/2 -translate-x-1/2 z-30 animate-pop-in">
         <div
           className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-xl backdrop-blur-md border ${
             isDouble

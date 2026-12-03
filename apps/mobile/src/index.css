@@ -5,6 +5,13 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
+  --hud-top-height: 168px;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --hud-top-height: 112px;
+  }
 }
 
 html,
@@ -69,6 +76,15 @@ body,
   }
 }
 
+@keyframes revealProgress {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
 .animate-pop-in {
   animation: popIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -81,14 +97,42 @@ body,
   animation: diceLand 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.animate-reveal-bar {
+  transform-origin: left center;
+  animation: revealProgress linear forwards;
+}
+
 .bg-nusantara-batik {
   background-image: url("data:image/svg+xml,%3Csvg width='48' height='48' viewBox='0 0 48 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23F59E0B' stroke-opacity='0.075' stroke-width='1'%3E%3Ccircle cx='24' cy='24' r='10'/%3E%3Ccircle cx='0' cy='0' r='10'/%3E%3Ccircle cx='48' cy='0' r='10'/%3E%3Ccircle cx='0' cy='48' r='10'/%3E%3Ccircle cx='48' cy='48' r='10'/%3E%3Cpath d='M24 4 L28 24 L24 44 L20 24 Z'/%3E%3Cpath d='M4 24 L24 20 L44 24 L24 28 Z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+@keyframes confettiFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--drift, 24px), 108vh, 0) rotate(540deg);
+    opacity: 0;
+  }
+}
+
+.animate-confetti {
+  animation: confettiFall linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-pop-in,
   .animate-dice-shake,
-  .animate-dice-land {
+  .animate-dice-land,
+  .animate-reveal-bar,
+  .animate-confetti {
     animation: none;
   }
 }

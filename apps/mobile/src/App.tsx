@@ -1,9 +1,8 @@
 import { formatRupiah } from '@monopoli/shared';
-import { useCallback, useEffect } from 'react';
+import { Suspense, lazy, useCallback, useEffect } from 'react';
 import { useGameStore } from './store/gameStore';
 import { HomeScreen } from './components/HomeScreen';
 import { LobbyScreen } from './components/LobbyScreen';
-import { GameScene } from './scene/GameScene';
 import { GameHUD } from './components/GameHUD';
 import { PropertyCardModal } from './components/PropertyCardModal';
 import { AuctionModal } from './components/AuctionModal';
@@ -14,6 +13,9 @@ import { CardModal } from './components/CardModal';
 import { GameOverModal } from './components/GameOverModal';
 import { ChatDrawer } from './components/ChatDrawer';
 import { DiceRevealOverlay } from './components/DiceRevealOverlay';
+import { hasActiveModal } from './hooks/useModalA11y';
+
+const GameScene = lazy(() => import('./scene/GameScene').then((m) => ({ default: m.GameScene })));
 
 export default function App() {
   const {
@@ -27,6 +29,8 @@ export default function App() {
     isAnimatingMove,
     monopolyBanner,
     clearMonopolyBanner,
+    turnBanner,
+    clearTurnBanner,
     setAnimatingMove,
     toast,
     setToast,
@@ -67,10 +71,15 @@ export default function App() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const st = useGameStore.getState();
+      if (st.diceReveal) {
+        e.preventDefault();
+        st.dismissDiceReveal();
+        return;
+      }
+      if (hasActiveModal()) return;
       if (
         !st.gameState ||
         st.rolling ||
-        st.diceReveal ||
         st.isAnimatingMove ||
         st.passAndPlayHandoff ||
         st.showManageModal ||
@@ -141,23 +150,33 @@ export default function App() {
 
   return (
     <div className="relative w-full h-full bg-[#0C1917] overflow-hidden">
-      <GameScene
-        state={gameState}
-        cameraMode={cameraMode}
-        timeOfDay={timeOfDay}
-        rolling={rolling}
-        diceReveal={diceReveal}
-        isAnimatingMove={isAnimatingMove}
-        speedMultiplier={speedMultiplier}
-        inspectedTile={inspectedTile}
-        onTileClick={handleTileClick}
-        onTokenMoveComplete={handleTokenMoveComplete}
-      />
+      <Suspense
+        fallback={
+          <div className="w-full h-full bg-[#0C1917] bg-nusantara-batik flex flex-col items-center justify-center gap-3 text-center p-6">
+            <div className="w-12 h-12 rounded-2xl border-2 border-amber-400/70 border-t-transparent animate-spin" />
+            <div className="font-display text-lg font-bold text-amber-300">Menyiapkan Papan Nusantara 3D...</div>
+            <div className="text-xs text-emerald-100/70">Memuat aset diorama, bidak, dan pencahayaan</div>
+          </div>
+        }
+      >
+        <GameScene
+          state={gameState}
+          cameraMode={cameraMode}
+          timeOfDay={timeOfDay}
+          rolling={rolling}
+          diceReveal={diceReveal}
+          isAnimatingMove={isAnimatingMove}
+          speedMultiplier={speedMultiplier}
+          inspectedTile={inspectedTile}
+          onTileClick={handleTileClick}
+          onTokenMoveComplete={handleTokenMoveComplete}
+        />
+      </Suspense>
       <GameHUD />
 
       {/* Color Monopoly Celebration Banner */}
       {monopolyBanner && (
-        <div className="pointer-events-none fixed inset-x-0 top-20 z-40 flex justify-center px-4">
+        <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--hud-top-height,168px)+8px)] z-40 flex justify-center px-4">
           <button
             type="button"
             onClick={clearMonopolyBanner}
@@ -177,23 +196,44 @@ export default function App() {
         </div>
       )}
 
+      {/* Subtle Turn Transition Banner */}
+      {turnBanner && !rolling && !diceReveal && !isAnimatingMove && !monopolyBanner && (
+        <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--hud-top-height,168px)+8px)] z-30 flex justify-center px-4">
+          <button
+            type="button"
+            onClick={clearTurnBanner}
+            className={`pointer-events-auto px-5 py-2 rounded-full backdrop-blur-md border shadow-xl animate-pop-in flex items-center gap-2 text-xs font-extrabold ${
+              turnBanner.isMyTurn
+                ? 'bg-gradient-to-r from-amber-400 to-amber-500 border-amber-200 text-slate-950 shadow-amber-500/25'
+                : 'bg-[#0C1917]/92 border-amber-400/40 text-amber-200'
+            }`}
+          >
+            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: turnBanner.playerColor }} />
+            <span>{turnBanner.isMyTurn ? 'GILIRAN KAMU! LEMPAR DADU' : `Giliran ${turnBanner.playerName}`}</span>
+          </button>
+        </div>
+      )}
+
       {/* Visual Dice Roll & Reveal Overlay (shows exact rolled dice BEFORE token moves) */}
       <DiceRevealOverlay />
 
       {/* Floating Transaction Feedback (+Rp / -Rp) — right-aligned so it never overlaps CardModal */}
       {cashPopups.length > 0 && (
-        <div className="pointer-events-none fixed top-24 right-3 sm:right-5 z-40 flex flex-col items-end gap-1.5">
+        <div className="pointer-events-none fixed top-[calc(var(--hud-top-height,168px)+8px)] right-3 sm:right-5 z-40 flex flex-col items-end gap-1.5">
           {cashPopups.map((p) => (
             <div
               key={p.id}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-xl backdrop-blur-md border animate-pop-in ${
+              className={`px-3.5 py-2 rounded-2xl text-right shadow-xl backdrop-blur-md border animate-pop-in ${
                 p.delta > 0
-                  ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-300'
-                  : 'bg-rose-950/95 border-rose-400/60 text-rose-300'
+                  ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-200'
+                  : 'bg-rose-950/95 border-rose-400/60 text-rose-200'
               }`}
             >
-              {p.playerName}: {p.delta > 0 ? '+' : ''}
-              {formatRupiah(p.delta, true)}
+              <div className="text-xs font-extrabold">
+                {p.playerName}: {p.delta > 0 ? '+' : ''}
+                {formatRupiah(p.delta, true)}
+              </div>
+              {p.reason && <div className="text-[10px] opacity-80 font-medium">{p.reason}</div>}
             </div>
           ))}
         </div>

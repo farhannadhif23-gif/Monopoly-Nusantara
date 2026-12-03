@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
@@ -24,6 +24,7 @@ import {
   Music,
   ScrollText,
   SkipForward,
+  SlidersHorizontal,
   Sun,
   Sunset,
   Volume2,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { DieFaceSVG } from './DiceRevealOverlay';
+import { useModalA11y } from '../hooks/useModalA11y';
 
 const TOKEN_BADGE: Record<TokenId, string> = {
   bajaj: '🛺',
@@ -61,6 +63,12 @@ export function GameHUD() {
     toggleMute,
     bgmOn,
     toggleBgm,
+    masterVolume,
+    sfxVolume,
+    bgmVolume,
+    setMasterVolume,
+    setSfxVolume,
+    setBgmVolume,
     aiSpeed,
     toggleAiSpeed,
     dispatchAction,
@@ -75,9 +83,41 @@ export function GameHUD() {
   } = useGameStore();
 
   const [showLogDrawer, setShowLogDrawer] = useState(false);
+  const [showAudioModal, setShowAudioModal] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
+
+  const topHudRef = useRef<HTMLDivElement>(null);
+  const portfolioDialogRef = useModalA11y({
+    active: Boolean(selectedPlayerId),
+    onClose: () => setSelectedPlayerId(null),
+  });
+  const exitDialogRef = useModalA11y({
+    active: confirmExit,
+    onClose: () => setConfirmExit(false),
+  });
+  const audioDialogRef = useModalA11y({
+    active: showAudioModal,
+    onClose: () => setShowAudioModal(false),
+  });
+
+  // Dynamically expose permanent top HUD height to CSS so portrait overlays never overlap player strip
+  // (excludes the expandable log drawer so opening history doesn't push DiceReveal/cards off-screen)
+  useEffect(() => {
+    const el = topHudRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const sync = () => {
+      const h = Math.ceil(el.getBoundingClientRect().bottom);
+      if (h > 0) {
+        document.documentElement.style.setProperty('--hud-top-height', `${h}px`);
+      }
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [gameState?.players.length]);
 
   useEffect(() => {
     if (playType !== 'online' || !room?.turnDeadline) return;
@@ -137,7 +177,8 @@ export function GameHUD() {
 
       {/* Top Overlay: Player Cards + Utility Buttons */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-pad p-2.5 flex flex-col gap-2">
-        <div className="flex flex-col-reverse sm:flex-row sm:items-start sm:justify-between gap-2">
+        <div ref={topHudRef} className="flex flex-col gap-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-start sm:justify-between gap-2">
           {/* 4 Player Strip (clickable for full portfolio inspection) */}
           <div className="pointer-events-auto flex gap-1.5 overflow-x-auto w-full sm:max-w-[70%] pb-1">
             {gameState.players.map((p, idx) => {
@@ -274,9 +315,19 @@ export function GameHUD() {
               type="button"
               onClick={toggleMute}
               title="Suara"
+              aria-label={muted ? 'Nyalakan suara' : 'Bisukan suara'}
               className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200"
             >
               {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAudioModal(true)}
+              title="Pengaturan Audio (Master / SFX / BGM)"
+              aria-label="Pengaturan volume audio"
+              className="p-2 rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200 hover:bg-[#132623]"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
             </button>
             {playType === 'online' && room && (
               <button
@@ -323,6 +374,7 @@ export function GameHUD() {
             </div>
           )}
         </div>
+        </div>
 
         {/* Expandable Log History Panel */}
         {showLogDrawer && (
@@ -359,7 +411,14 @@ export function GameHUD() {
 
         return (
           <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="w-full max-w-md max-h-[82vh] bg-[#132623] border border-amber-400/35 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in">
+            <div
+              ref={portfolioDialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Profil aset ${target.name}`}
+              tabIndex={-1}
+              className="w-full max-w-md max-h-[82vh] bg-[#132623] border border-amber-400/35 rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-pop-in focus:outline-none"
+            >
               <div className="p-4 border-b border-white/10 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <span className="w-3.5 h-3.5 rounded-sm shrink-0" style={{ backgroundColor: target.color }} />
@@ -452,10 +511,124 @@ export function GameHUD() {
         );
       })()}
 
+      {/* Audio Mixer Modal (Master / SFX / BGM) */}
+      {showAudioModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            ref={audioDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pengaturan Audio"
+            tabIndex={-1}
+            className="w-full max-w-xs bg-[#132623] border border-amber-400/35 rounded-3xl p-5 space-y-4 shadow-2xl animate-pop-in focus:outline-none"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-amber-300">Mixer Audio</h3>
+              <button
+                type="button"
+                aria-label="Tutup mixer audio"
+                onClick={() => setShowAudioModal(false)}
+                className="p-1.5 rounded-xl bg-[#0C1917] hover:bg-[#19332F]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <div className="flex justify-between mb-1">
+                  <label htmlFor="vol-master" className="font-semibold text-emerald-100">
+                    Volume Master
+                  </label>
+                  <span className="font-mono text-amber-300">{Math.round(masterVolume * 100)}%</span>
+                </div>
+                <input
+                  id="vol-master"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(masterVolume * 100)}
+                  onChange={(e) => setMasterVolume(Number(e.target.value) / 100)}
+                  className="w-full accent-amber-400 cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between mb-1">
+                  <label htmlFor="vol-sfx" className="font-semibold text-emerald-100">
+                    Efek Suara (SFX)
+                  </label>
+                  <span className="font-mono text-amber-300">{Math.round(sfxVolume * 100)}%</span>
+                </div>
+                <input
+                  id="vol-sfx"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(sfxVolume * 100)}
+                  onChange={(e) => setSfxVolume(Number(e.target.value) / 100)}
+                  className="w-full accent-emerald-400 cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between mb-1">
+                  <label htmlFor="vol-bgm" className="font-semibold text-emerald-100">
+                    Musik Gamelan (BGM)
+                  </label>
+                  <span className="font-mono text-amber-300">{Math.round(bgmVolume * 100)}%</span>
+                </div>
+                <input
+                  id="vol-bgm"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(bgmVolume * 100)}
+                  onChange={(e) => setBgmVolume(Number(e.target.value) / 100)}
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={toggleBgm}
+                className={`py-2 rounded-xl border text-xs font-bold ${
+                  bgmOn
+                    ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                    : 'bg-[#0C1917] border-white/15 text-slate-300'
+                }`}
+              >
+                {bgmOn ? 'BGM: Aktif' : 'BGM: Mati'}
+              </button>
+              <button
+                type="button"
+                onClick={toggleMute}
+                className={`py-2 rounded-xl border text-xs font-bold ${
+                  muted
+                    ? 'bg-rose-500/20 border-rose-400 text-rose-200'
+                    : 'bg-[#0C1917] border-white/15 text-slate-300'
+                }`}
+              >
+                {muted ? 'Suara: Bisu' : 'Suara: Aktif'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Confirm Exit Modal */}
       {confirmExit && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-xs bg-[#132623] border border-amber-400/35 rounded-3xl p-5 space-y-4 text-center shadow-2xl animate-pop-in">
+          <div
+            ref={exitDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Konfirmasi keluar ke menu utama"
+            tabIndex={-1}
+            className="w-full max-w-xs bg-[#132623] border border-amber-400/35 rounded-3xl p-5 space-y-4 text-center shadow-2xl animate-pop-in focus:outline-none"
+          >
             <h3 className="font-display text-lg font-bold text-amber-300">Keluar ke Menu Utama?</h3>
             <p className="text-xs text-emerald-100/75">
               {playType === 'online'

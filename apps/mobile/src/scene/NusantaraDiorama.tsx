@@ -1,26 +1,294 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { TimeOfDay } from '../store/gameStore';
 
-function PalmTree({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
+const ALL_PALM_TREES: Array<{ pos: [number, number, number]; scale: number }> = [
+  // NW volcanic ridge island
+  { pos: [-10.18, -0.053, -13.015], scale: 1.485 },
+  { pos: [-13.69, -0.053, -10.315], scale: 1.2825 },
+  // NE lighthouse island
+  { pos: [10.4125, 0.125, -10.325], scale: 1.375 },
+  { pos: [12.7875, 0.125, -10.45], scale: 1.1875 },
+  // SW Raja Ampat island
+  { pos: [-10.95, -0.155, 11.92], scale: 1.495 },
+  // SE Bali island
+  { pos: [10.105, -0.09, 10.62], scale: 1.43 },
+  { pos: [13.095, -0.09, 10.88], scale: 1.3 },
+  // North Danau Toba island
+  { pos: [-1.82, -0.12, -15.71], scale: 1.3 },
+  { pos: [1.82, -0.12, -13.89], scale: 1.235 },
+  // South Sunda Kelapa island
+  { pos: [0.976, -0.014, 15.044], scale: 1.342 },
+  // West Komodo island
+  { pos: [-13.648, -0.124, -0.896], scale: 1.344 },
+  { pos: [-16.208, -0.124, 1.024], scale: 1.216 },
+  // East Prambanan island
+  { pos: [16.295, -0.12, -1.235], scale: 1.3 },
+  // SW inner Rumah Gadang island
+  { pos: [-2.58, 0.18, 2.97], scale: 0.8 },
+  // Central island
+  { pos: [1.45, 0.24, -0.85], scale: 0.85 },
+  { pos: [-1.45, 0.24, -0.85], scale: 0.85 },
+  { pos: [-1.5, 0.24, 0.65], scale: 0.9 },
+  { pos: [1.5, 0.24, 0.65], scale: 0.85 },
+];
+
+function InstancedPalmTrees() {
+  const trunkRef = useRef<THREE.InstancedMesh>(null);
+  const frondRef = useRef<THREE.InstancedMesh>(null);
+
+  const trunkGeo = useMemo(() => new THREE.CylinderGeometry(0.04, 0.07, 0.64, 6), []);
+  const trunkMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8B5A2B', roughness: 0.85 }), []);
+  const frondGeo = useMemo(() => new THREE.ConeGeometry(0.13, 0.36, 4), []);
+  const frondMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#16A34A', roughness: 0.7 }), []);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    const localDummy = new THREE.Object3D();
+    const parentMat = new THREE.Matrix4();
+    const combined = new THREE.Matrix4();
+
+    if (trunkRef.current && frondRef.current) {
+      let frondIdx = 0;
+      ALL_PALM_TREES.forEach((tree, tIdx) => {
+        dummy.position.set(tree.pos[0], tree.pos[1], tree.pos[2]);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(tree.scale);
+        dummy.updateMatrix();
+        parentMat.copy(dummy.matrix);
+
+        // Trunk at local [0, 0.32, 0]
+        localDummy.position.set(0, 0.32, 0);
+        localDummy.rotation.set(0, 0, 0);
+        localDummy.scale.set(1, 1, 1);
+        localDummy.updateMatrix();
+        combined.multiplyMatrices(parentMat, localDummy.matrix);
+        trunkRef.current!.setMatrixAt(tIdx, combined);
+
+        // 5 Fronds per palm
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2;
+          localDummy.position.set(Math.cos(a) * 0.16, 0.64, Math.sin(a) * 0.16);
+          localDummy.rotation.set(0.5, -a, 0.4);
+          localDummy.scale.set(1, 1, 1);
+          localDummy.updateMatrix();
+          combined.multiplyMatrices(parentMat, localDummy.matrix);
+          frondRef.current!.setMatrixAt(frondIdx++, combined);
+        }
+      });
+      trunkRef.current.instanceMatrix.needsUpdate = true;
+      frondRef.current.instanceMatrix.needsUpdate = true;
+      trunkRef.current.computeBoundingSphere();
+      frondRef.current.computeBoundingSphere();
+    }
+
+    return () => {
+      trunkGeo.dispose();
+      trunkMat.dispose();
+      frondGeo.dispose();
+      frondMat.dispose();
+    };
+  }, [trunkGeo, trunkMat, frondGeo, frondMat]);
+
   return (
-    <group position={position} scale={scale}>
-      <mesh position={[0, 0.32, 0]} castShadow>
-        <cylinderGeometry args={[0.04, 0.07, 0.64, 6]} />
-        <meshStandardMaterial color="#8B5A2B" roughness={0.85} />
-      </mesh>
-      {[0, 1, 2, 3, 4].map((i) => {
-        const a = (i / 5) * Math.PI * 2;
-        return (
-          <mesh key={i} position={[Math.cos(a) * 0.16, 0.64, Math.sin(a) * 0.16]} rotation={[0.5, -a, 0.4]} castShadow>
-            <coneGeometry args={[0.13, 0.36, 4]} />
-            <meshStandardMaterial color="#16A34A" roughness={0.7} />
-          </mesh>
-        );
-      })}
+    <group>
+      <instancedMesh ref={trunkRef} args={[trunkGeo, trunkMat, ALL_PALM_TREES.length]} castShadow frustumCulled={false} />
+      <instancedMesh ref={frondRef} args={[frondGeo, frondMat, ALL_PALM_TREES.length * 5]} castShadow frustumCulled={false} />
     </group>
   );
+}
+
+function InstancedStars({ positions }: { positions: Array<[number, number, number, number]> }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const geo = useMemo(() => new THREE.SphereGeometry(1, 6, 6), []);
+  const mat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: '#FEF9C3', emissive: '#FDE047', emissiveIntensity: 1.4 }),
+    [],
+  );
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    if (ref.current) {
+      positions.forEach(([sx, sy, sz, sr], idx) => {
+        dummy.position.set(sx, sy, sz);
+        dummy.scale.setScalar(sr);
+        dummy.updateMatrix();
+        ref.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      ref.current.instanceMatrix.needsUpdate = true;
+      ref.current.computeBoundingSphere();
+    }
+    return () => {
+      geo.dispose();
+      mat.dispose();
+    };
+  }, [positions, geo, mat]);
+
+  return <instancedMesh ref={ref} args={[geo, mat, positions.length]} frustumCulled={false} />;
+}
+
+function InstancedFireflies({ positions }: { positions: Array<[number, number, number]> }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const geo = useMemo(() => new THREE.SphereGeometry(0.06, 6, 6), []);
+  const mat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: '#FEF08A', emissive: '#FACC15', emissiveIntensity: 2.0 }),
+    [],
+  );
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    if (ref.current) {
+      positions.forEach(([fx, fy, fz], idx) => {
+        dummy.position.set(fx, fy, fz);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        ref.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      ref.current.instanceMatrix.needsUpdate = true;
+      ref.current.computeBoundingSphere();
+    }
+    return () => {
+      geo.dispose();
+      mat.dispose();
+    };
+  }, [positions, geo, mat]);
+
+  return <instancedMesh ref={ref} args={[geo, mat, positions.length]} frustumCulled={false} />;
+}
+
+function InstancedViaductPiers() {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const geo = useMemo(() => new THREE.CylinderGeometry(0.05, 0.07, 0.24, 6), []);
+  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#64748B', roughness: 0.7 }), []);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    if (ref.current) {
+      VIADUCT_PIER_ANGLES.forEach((ang, idx) => {
+        dummy.position.set(Math.cos(ang) * 2.96, 0.12, Math.sin(ang) * 2.96);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        ref.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      ref.current.instanceMatrix.needsUpdate = true;
+      ref.current.computeBoundingSphere();
+    }
+    return () => {
+      geo.dispose();
+      mat.dispose();
+    };
+  }, [geo, mat]);
+
+  return <instancedMesh ref={ref} args={[geo, mat, VIADUCT_PIER_ANGLES.length]} castShadow frustumCulled={false} />;
+}
+
+function InstancedLotusLanterns({ isNight, isSunset }: { isNight: boolean; isSunset: boolean }) {
+  const padRef = useRef<THREE.InstancedMesh>(null);
+  const bodyRef = useRef<THREE.InstancedMesh>(null);
+  const padGeo = useMemo(() => new THREE.CircleGeometry(0.13, 10), []);
+  const padMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#15803D', roughness: 0.8 }), []);
+  const bodyGeo = useMemo(() => new THREE.CylinderGeometry(0.05, 0.065, 0.09, 8), []);
+  const bodyMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: '#FFFFFF',
+        emissive: '#F59E0B',
+        emissiveIntensity: 0.35,
+        roughness: 0.3,
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    bodyMat.emissiveIntensity = isNight ? 1.9 : isSunset ? 1.3 : 0.35;
+  }, [bodyMat, isNight, isSunset]);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    if (padRef.current && bodyRef.current) {
+      FLOATING_LANTERN_POSITIONS.forEach(([lx, lz], idx) => {
+        dummy.position.set(lx, 0, lz);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        padRef.current!.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(lx, 0.06, lz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        bodyRef.current!.setMatrixAt(idx, dummy.matrix);
+        bodyRef.current!.setColorAt(idx, color.set(idx % 2 === 0 ? '#FEF08A' : '#FDBA74'));
+      });
+      padRef.current.instanceMatrix.needsUpdate = true;
+      bodyRef.current.instanceMatrix.needsUpdate = true;
+      padRef.current.computeBoundingSphere();
+      bodyRef.current.computeBoundingSphere();
+      if (bodyRef.current.instanceColor) bodyRef.current.instanceColor.needsUpdate = true;
+    }
+    return () => {
+      padGeo.dispose();
+      padMat.dispose();
+      bodyGeo.dispose();
+      bodyMat.dispose();
+    };
+  }, [padGeo, padMat, bodyGeo, bodyMat]);
+
+  return (
+    <group>
+      <instancedMesh ref={padRef} args={[padGeo, padMat, FLOATING_LANTERN_POSITIONS.length]} frustumCulled={false} />
+      <instancedMesh ref={bodyRef} args={[bodyGeo, bodyMat, FLOATING_LANTERN_POSITIONS.length]} frustumCulled={false} />
+    </group>
+  );
+}
+
+const CLOUD_PUFFS: Array<[number, number, number, number]> = [
+  [6.5, 0, -5.5, 0.55],
+  [6.92, -0.06, -5.42, 0.4],
+  [6.12, -0.08, -5.56, 0.38],
+  [-7.2, 0.4, 4.8, 0.55],
+  [-6.78, 0.34, 4.88, 0.4],
+  [-7.58, 0.32, 4.74, 0.38],
+  [1.5, 0.2, 8.2, 0.55],
+  [1.92, 0.14, 8.28, 0.4],
+  [1.12, 0.12, 8.14, 0.38],
+  [-4.8, 0.5, -7.8, 0.55],
+  [-4.38, 0.44, -7.72, 0.4],
+  [-5.18, 0.42, -7.86, 0.38],
+];
+
+function InstancedClouds({ isNight }: { isNight: boolean }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const geo = useMemo(() => new THREE.SphereGeometry(1, 10, 10), []);
+  const mat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.85, roughness: 1 }),
+    [],
+  );
+
+  useEffect(() => {
+    mat.opacity = isNight ? 0.32 : 0.85;
+  }, [mat, isNight]);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    if (ref.current) {
+      CLOUD_PUFFS.forEach(([cx, cy, cz, r], idx) => {
+        dummy.position.set(cx, cy, cz);
+        dummy.scale.setScalar(r);
+        dummy.updateMatrix();
+        ref.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      ref.current.instanceMatrix.needsUpdate = true;
+      ref.current.computeBoundingSphere();
+    }
+    return () => {
+      geo.dispose();
+      mat.dispose();
+    };
+  }, [geo, mat]);
+
+  return <instancedMesh ref={ref} args={[geo, mat, CLOUD_PUFFS.length]} frustumCulled={false} />;
 }
 
 function HotAirBalloon({
@@ -101,6 +369,16 @@ function HotAirBalloon({
 }
 
 const VIADUCT_PIER_ANGLES = Array.from({ length: 12 }, (_, i) => (i / 12) * Math.PI * 2);
+const FLOATING_LANTERN_POSITIONS: Array<[number, number]> = [
+  [2.1, -3.55],
+  [-2.1, -3.55],
+  [2.1, 3.55],
+  [-2.1, 3.55],
+  [3.65, -1.35],
+  [-3.65, -1.35],
+  [3.65, 1.35],
+  [-3.65, 1.35],
+];
 
 export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   const cloudsRef = useRef<THREE.Group>(null);
@@ -116,6 +394,7 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   const waveRing1Ref = useRef<THREE.Mesh>(null);
   const waveRing2Ref = useRef<THREE.Mesh>(null);
   const firefliesRef = useRef<THREE.Group>(null);
+  const lanternsRef = useRef<THREE.Group>(null);
 
   const isNight = timeOfDay === 'night';
   const isSunset = timeOfDay === 'sunset';
@@ -156,6 +435,9 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
     if (firefliesRef.current) {
       firefliesRef.current.rotation.y = t * 0.08;
       firefliesRef.current.position.y = Math.sin(t * 2.2) * 0.14;
+    }
+    if (lanternsRef.current) {
+      lanternsRef.current.position.y = 0.06 + Math.sin(t * 1.9) * 0.018;
     }
     if (pinisiRef.current) {
       const angle = t * 0.14;
@@ -245,12 +527,7 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
             <sphereGeometry args={[1.6, 18, 18]} />
             <meshStandardMaterial color="#F8FAFC" emissive="#BAE6FD" emissiveIntensity={1.1} />
           </mesh>
-          {starPositions.map(([sx, sy, sz, sr], idx) => (
-            <mesh key={idx} position={[sx, sy, sz]}>
-              <sphereGeometry args={[sr, 6, 6]} />
-              <meshStandardMaterial color="#FEF9C3" emissive="#FDE047" emissiveIntensity={1.4} />
-            </mesh>
-          ))}
+          <InstancedStars positions={starPositions} />
         </group>
       )}
 
@@ -278,8 +555,6 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
           <coneGeometry args={[1.05, 1.35, 9]} />
           <meshStandardMaterial color="#14532D" roughness={0.9} />
         </mesh>
-        <PalmTree position={[1.2, 0.22, -0.9]} scale={1.1} />
-        <PalmTree position={[-1.4, 0.22, 1.1]} scale={0.95} />
       </group>
 
       {/* NE Background: Mercusuar Nusantara (Coastal Lighthouse with Rotating Light Beam) */}
@@ -328,8 +603,6 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
             />
           </mesh>
         </group>
-        <PalmTree position={[-0.95, 0.38, 0.7]} scale={1.1} />
-        <PalmTree position={[0.95, 0.38, 0.6]} scale={0.95} />
       </group>
 
       {/* SW Background: Raja Ampat Karst Lagoon, Turquoise Coral Ring & Overwater Resort */}
@@ -378,7 +651,6 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
           <coneGeometry args={[0.38, 0.28, 4]} />
           <meshStandardMaterial color="#D97706" roughness={0.7} />
         </mesh>
-        <PalmTree position={[0.5, 0.15, 0.4]} scale={1.15} />
       </group>
 
       {/* SE Background: Pura & Candi Bentar Bali Island */}
@@ -426,8 +698,6 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
             <meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={isWarmLit ? 1.5 : 0.3} />
           </mesh>
         ))}
-        <PalmTree position={[-1.15, 0.2, -0.6]} scale={1.1} />
-        <PalmTree position={[1.15, 0.2, -0.4]} scale={1.0} />
       </group>
 
       {/* 4 Cardinal Cultural Background Landmarks */}
@@ -457,8 +727,6 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
             <meshStandardMaterial color="#1E293B" roughness={0.65} />
           </mesh>
         </group>
-        <PalmTree position={[-1.4, 0.2, -0.7]} scale={1.0} />
-        <PalmTree position={[1.4, 0.2, 0.7]} scale={0.95} />
       </group>
 
       {/* South: Pelabuhan Sunda Kelapa Harbor & Spice Pier */}
@@ -491,7 +759,6 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
             <meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={isWarmLit ? 1.8 : 0.4} />
           </mesh>
         ))}
-        <PalmTree position={[0.8, 0.3, 0.2]} scale={1.1} />
       </group>
 
       {/* West: Pulau Komodo Sanctuary & Dragon Guardian */}
@@ -519,8 +786,6 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
             <meshStandardMaterial color="#047857" roughness={0.6} />
           </mesh>
         </group>
-        <PalmTree position={[0.9, 0.2, -0.7]} scale={1.05} />
-        <PalmTree position={[-1.1, 0.2, 0.8]} scale={0.95} />
       </group>
 
       {/* East: Prambanan Temple Complex */}
@@ -557,7 +822,6 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
             <meshStandardMaterial color="#FEF08A" emissive="#F97316" emissiveIntensity={isWarmLit ? 1.8 : 0.4} />
           </mesh>
         ))}
-        <PalmTree position={[1.15, 0.2, -0.95]} scale={1.0} />
       </group>
 
       {/* Sailing Grand Pinisi Schooner in Outer Ocean */}
@@ -585,6 +849,11 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
         <mesh position={[0, 0.15, 0.3]}>
           <sphereGeometry args={[0.04, 8, 8]} />
           <meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={isWarmLit ? 1.5 : 0.2} />
+        </mesh>
+        {/* Translucent White Sea Wake Trail behind Pinisi */}
+        <mesh position={[0, -0.05, -0.58]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.3, 0.65]} />
+          <meshStandardMaterial color="#E0F2FE" transparent opacity={isNight ? 0.18 : 0.42} depthWrite={false} />
         </mesh>
       </group>
 
@@ -637,12 +906,7 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
       {/* Glowing Fireflies (Kunang-kunang) at Dusk & Night */}
       {isWarmLit && (
         <group ref={firefliesRef}>
-          {fireflyPositions.map(([fx, fy, fz], idx) => (
-            <mesh key={idx} position={[fx, fy, fz]}>
-              <sphereGeometry args={[0.06, 6, 6]} />
-              <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={2.0} />
-            </mesh>
-          ))}
+          <InstancedFireflies positions={fireflyPositions} />
         </group>
       )}
 
@@ -665,6 +929,11 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
         <meshStandardMaterial color="#BAE6FD" transparent opacity={0.28} />
       </mesh>
 
+      {/* Floating Nusantara Lotus Lanterns on Inner Sea */}
+      <group ref={lanternsRef} position={[0, 0.06, 0]}>
+        <InstancedLotusLanterns isNight={isNight} isSunset={isSunset} />
+      </group>
+
       {/* Main Central Island (Java / Nusantara Heart) */}
       <mesh position={[0, 0.14, 0]} receiveShadow castShadow>
         <cylinderGeometry args={[2.35, 2.55, 0.24, 24]} />
@@ -681,12 +950,7 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
         <ringGeometry args={[2.86, 3.06, 56]} />
         <meshStandardMaterial color="#94A3B8" roughness={0.5} metalness={0.25} />
       </mesh>
-      {VIADUCT_PIER_ANGLES.map((ang, i) => (
-        <mesh key={i} position={[Math.cos(ang) * 2.96, 0.12, Math.sin(ang) * 2.96]} castShadow>
-          <cylinderGeometry args={[0.05, 0.07, 0.24, 6]} />
-          <meshStandardMaterial color="#64748B" roughness={0.7} />
-        </mesh>
-      ))}
+      <InstancedViaductPiers />
       <group ref={trainRef} position={[2.96, 0.32, 0]}>
         <mesh position={[0, 0, 0.24]} castShadow>
           <boxGeometry args={[0.14, 0.12, 0.34]} />
@@ -911,14 +1175,10 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
           <coneGeometry args={[0.095, 0.24, 4]} />
           <meshStandardMaterial color="#D97706" roughness={0.5} />
         </mesh>
-        <PalmTree position={[0.42, 0.08, 0.22]} scale={0.8} />
       </group>
 
-      {/* Palm Trees around Central Island (placed clear of Dice3D & Monas) */}
-      <PalmTree position={[1.45, 0.24, -0.85]} scale={0.85} />
-      <PalmTree position={[-1.45, 0.24, -0.85]} scale={0.85} />
-      <PalmTree position={[-1.5, 0.24, 0.65]} scale={0.9} />
-      <PalmTree position={[1.5, 0.24, 0.65]} scale={0.85} />
+      {/* Instanced Palm Trees across all Nusantara islands (2 draw calls total) */}
+      <InstancedPalmTrees />
 
       {/* 3D Dana Umum & Kesempatan Card Decks (West & East Harbor Platforms) */}
       <group position={[-3.75, 0.12, 0]} rotation={[0, Math.PI / 2, 0]}>
@@ -960,27 +1220,7 @@ export function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
 
       {/* Drifting Stylized Clouds high in the Nusantara Sky */}
       <group ref={cloudsRef} position={[0, 4.6, 0]}>
-        {[
-          [6.5, 0, -5.5],
-          [-7.2, 0.4, 4.8],
-          [1.5, 0.2, 8.2],
-          [-4.8, 0.5, -7.8],
-        ].map(([cx, cy, cz], idx) => (
-          <group key={idx} position={[cx, cy, cz]}>
-            <mesh>
-              <sphereGeometry args={[0.55, 10, 10]} />
-              <meshStandardMaterial color="#FFFFFF" transparent opacity={isNight ? 0.32 : 0.85} roughness={1} />
-            </mesh>
-            <mesh position={[0.42, -0.06, 0.08]}>
-              <sphereGeometry args={[0.4, 10, 10]} />
-              <meshStandardMaterial color="#FFFFFF" transparent opacity={isNight ? 0.32 : 0.85} roughness={1} />
-            </mesh>
-            <mesh position={[-0.38, -0.08, -0.06]}>
-              <sphereGeometry args={[0.38, 10, 10]} />
-              <meshStandardMaterial color="#FFFFFF" transparent opacity={isNight ? 0.32 : 0.85} roughness={1} />
-            </mesh>
-          </group>
-        ))}
+        <InstancedClouds isNight={isNight} />
       </group>
     </group>
   );

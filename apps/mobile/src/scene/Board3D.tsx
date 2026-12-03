@@ -532,9 +532,218 @@ function HouseMesh({
   );
 }
 
+const MAX_BOARD_HOUSES = 88;
+
+function InstancedJogloHouses({ state, isNight }: { state: GameState; isNight: boolean }) {
+  const plinthRef = useRef<THREE.InstancedMesh>(null);
+  const wallRef = useRef<THREE.InstancedMesh>(null);
+  const winRef = useRef<THREE.InstancedMesh>(null);
+  const roof1Ref = useRef<THREE.InstancedMesh>(null);
+  const roof2Ref = useRef<THREE.InstancedMesh>(null);
+  const peakRef = useRef<THREE.InstancedMesh>(null);
+
+  const geos = useMemo(
+    () => ({
+      plinth: new THREE.BoxGeometry(0.2, 0.04, 0.2),
+      wall: new THREE.BoxGeometry(0.17, 0.11, 0.17),
+      win: new THREE.PlaneGeometry(0.07, 0.055),
+      roof1: new THREE.ConeGeometry(0.16, 0.09, 4),
+      roof2: new THREE.ConeGeometry(0.1, 0.08, 4),
+      peak: new THREE.SphereGeometry(0.018, 6, 6),
+    }),
+    [],
+  );
+
+  const mats = useMemo(
+    () => ({
+      plinth: new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.75 }),
+      wall: new THREE.MeshStandardMaterial({ color: '#FEF3C7', roughness: 0.5 }),
+      win: new THREE.MeshStandardMaterial({ color: '#FEF08A', emissive: '#FACC15', emissiveIntensity: 0.28 }),
+      roof1: new THREE.MeshStandardMaterial({ color: '#16A34A', roughness: 0.45 }),
+      roof2: new THREE.MeshStandardMaterial({ color: '#15803D', roughness: 0.45 }),
+      peak: new THREE.MeshStandardMaterial({ color: '#FACC15', metalness: 0.7, roughness: 0.25 }),
+    }),
+    [],
+  );
+
+  useEffect(() => {
+    mats.win.emissiveIntensity = isNight ? 1.15 : 0.28;
+  }, [mats, isNight]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(geos).forEach((g) => g.dispose());
+      Object.values(mats).forEach((m) => m.dispose());
+    };
+  }, [geos, mats]);
+
+  const houses = useMemo(() => {
+    const list: Array<{ x: number; y: number; z: number; rotY: number; localX: number; localZ: number }> = [];
+    for (const [idxStr, prop] of Object.entries(state.properties)) {
+      if (!prop || prop.houses <= 0 || prop.houses >= 5) continue;
+      const idx = Number(idxStr);
+      const tf = TILE_TRANSFORMS[idx];
+      if (!tf) continue;
+      for (let hIdx = 0; hIdx < prop.houses; hIdx++) {
+        const spread = (hIdx - (prop.houses - 1) / 2) * 0.235;
+        list.push({
+          x: tf.x,
+          y: 0.11,
+          z: tf.z,
+          rotY: tf.rotationY,
+          localX: spread,
+          localZ: -tf.depth / 2 + 0.19,
+        });
+      }
+    }
+    return list;
+  }, [state.properties]);
+
+  useEffect(() => {
+    const meshes = [plinthRef.current, wallRef.current, winRef.current, roof1Ref.current, roof2Ref.current, peakRef.current];
+    if (meshes.some((m) => !m)) return;
+
+    const tileDummy = new THREE.Object3D();
+    const houseDummy = new THREE.Object3D();
+    const partDummy = new THREE.Object3D();
+    const houseWorld = new THREE.Matrix4();
+    const partWorld = new THREE.Matrix4();
+
+    const count = Math.min(houses.length, MAX_BOARD_HOUSES);
+    plinthRef.current!.count = count;
+    wallRef.current!.count = count;
+    winRef.current!.count = count * 2;
+    roof1Ref.current!.count = count;
+    roof2Ref.current!.count = count;
+    peakRef.current!.count = count;
+
+    for (let i = 0; i < count; i++) {
+      const h = houses[i];
+      tileDummy.position.set(h.x, h.y, h.z);
+      tileDummy.rotation.set(0, h.rotY, 0);
+      tileDummy.scale.set(1, 1, 1);
+      tileDummy.updateMatrix();
+
+      houseDummy.position.set(h.localX, 0, h.localZ);
+      houseDummy.rotation.set(0, 0, 0);
+      houseDummy.scale.set(1, 1, 1);
+      houseDummy.updateMatrix();
+      houseWorld.multiplyMatrices(tileDummy.matrix, houseDummy.matrix);
+
+      // Plinth
+      partDummy.position.set(0, 0.02, 0);
+      partDummy.rotation.set(0, 0, 0);
+      partDummy.updateMatrix();
+      partWorld.multiplyMatrices(houseWorld, partDummy.matrix);
+      plinthRef.current!.setMatrixAt(i, partWorld);
+
+      // Walls
+      partDummy.position.set(0, 0.095, 0);
+      partDummy.rotation.set(0, 0, 0);
+      partDummy.updateMatrix();
+      partWorld.multiplyMatrices(houseWorld, partDummy.matrix);
+      wallRef.current!.setMatrixAt(i, partWorld);
+
+      // Front & Back Windows
+      partDummy.position.set(0, 0.095, 0.087);
+      partDummy.rotation.set(0, 0, 0);
+      partDummy.updateMatrix();
+      partWorld.multiplyMatrices(houseWorld, partDummy.matrix);
+      winRef.current!.setMatrixAt(i * 2, partWorld);
+
+      partDummy.position.set(0, 0.095, -0.087);
+      partDummy.rotation.set(0, Math.PI, 0);
+      partDummy.updateMatrix();
+      partWorld.multiplyMatrices(houseWorld, partDummy.matrix);
+      winRef.current!.setMatrixAt(i * 2 + 1, partWorld);
+
+      // Lower Roof
+      partDummy.position.set(0, 0.18, 0);
+      partDummy.rotation.set(0, Math.PI / 4, 0);
+      partDummy.updateMatrix();
+      partWorld.multiplyMatrices(houseWorld, partDummy.matrix);
+      roof1Ref.current!.setMatrixAt(i, partWorld);
+
+      // Upper Roof
+      partDummy.position.set(0, 0.24, 0);
+      partDummy.rotation.set(0, Math.PI / 4, 0);
+      partDummy.updateMatrix();
+      partWorld.multiplyMatrices(houseWorld, partDummy.matrix);
+      roof2Ref.current!.setMatrixAt(i, partWorld);
+
+      // Gold Peak
+      partDummy.position.set(0, 0.29, 0);
+      partDummy.rotation.set(0, 0, 0);
+      partDummy.updateMatrix();
+      partWorld.multiplyMatrices(houseWorld, partDummy.matrix);
+      peakRef.current!.setMatrixAt(i, partWorld);
+    }
+
+    plinthRef.current!.instanceMatrix.needsUpdate = true;
+    wallRef.current!.instanceMatrix.needsUpdate = true;
+    winRef.current!.instanceMatrix.needsUpdate = true;
+    roof1Ref.current!.instanceMatrix.needsUpdate = true;
+    roof2Ref.current!.instanceMatrix.needsUpdate = true;
+    peakRef.current!.instanceMatrix.needsUpdate = true;
+  }, [houses]);
+
+  return (
+    <group visible={houses.length > 0}>
+      <instancedMesh ref={plinthRef} args={[geos.plinth, mats.plinth, MAX_BOARD_HOUSES]} castShadow frustumCulled={false} />
+      <instancedMesh ref={wallRef} args={[geos.wall, mats.wall, MAX_BOARD_HOUSES]} castShadow frustumCulled={false} />
+      <instancedMesh ref={winRef} args={[geos.win, mats.win, MAX_BOARD_HOUSES * 2]} frustumCulled={false} />
+      <instancedMesh ref={roof1Ref} args={[geos.roof1, mats.roof1, MAX_BOARD_HOUSES]} castShadow frustumCulled={false} />
+      <instancedMesh ref={roof2Ref} args={[geos.roof2, mats.roof2, MAX_BOARD_HOUSES]} castShadow frustumCulled={false} />
+      <instancedMesh ref={peakRef} args={[geos.peak, mats.peak, MAX_BOARD_HOUSES]} frustumCulled={false} />
+    </group>
+  );
+}
+
 function JailCage3D({ active }: { active: boolean }) {
   const ref = useRef<THREE.Group>(null);
+  const barsRef = useRef<THREE.InstancedMesh>(null);
   const tf = TILE_TRANSFORMS[10];
+
+  const barGeo = useMemo(() => new THREE.CylinderGeometry(0.022, 0.022, 0.72, 8), []);
+  const barMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.75, roughness: 0.28 }),
+    [],
+  );
+
+  const barOffsets = useMemo<Array<[number, number]>>(
+    () => [
+      [-0.38, -0.38],
+      [-0.13, -0.38],
+      [0.13, -0.38],
+      [0.38, -0.38],
+      [0.38, -0.13],
+      [0.38, 0.13],
+      [0.38, 0.38],
+      [0.13, 0.38],
+      [-0.13, 0.38],
+      [-0.38, 0.38],
+      [-0.38, 0.13],
+      [-0.38, -0.13],
+    ],
+    [],
+  );
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    if (barsRef.current) {
+      barOffsets.forEach(([bx, bz], idx) => {
+        dummy.position.set(bx, 0.36, bz);
+        dummy.updateMatrix();
+        barsRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      barsRef.current.instanceMatrix.needsUpdate = true;
+      barsRef.current.computeBoundingSphere();
+    }
+    return () => {
+      barGeo.dispose();
+      barMat.dispose();
+    };
+  }, [barGeo, barMat, barOffsets]);
 
   useFrame((_s, delta) => {
     if (!ref.current) return;
@@ -542,21 +751,6 @@ function JailCage3D({ active }: { active: boolean }) {
     ref.current.position.y += (targetY - ref.current.position.y) * Math.min(1, Math.min(delta, 0.05) * 6.5);
     ref.current.visible = ref.current.position.y < 2.6;
   });
-
-  const barOffsets: Array<[number, number]> = [
-    [-0.38, -0.38],
-    [-0.13, -0.38],
-    [0.13, -0.38],
-    [0.38, -0.38],
-    [0.38, -0.13],
-    [0.38, 0.13],
-    [0.38, 0.38],
-    [0.13, 0.38],
-    [-0.13, 0.38],
-    [-0.38, 0.38],
-    [-0.38, 0.13],
-    [-0.38, -0.13],
-  ];
 
   return (
     <group ref={ref} position={[tf.x + JAIL_CELL_OFFSET.x, active ? 0.11 : 2.8, tf.z + JAIL_CELL_OFFSET.z]}>
@@ -578,13 +772,8 @@ function JailCage3D({ active }: { active: boolean }) {
         <cylinderGeometry args={[0.065, 0.085, 0.08, 10]} />
         <meshStandardMaterial color="#F97316" emissive="#EA580C" emissiveIntensity={active ? 1.1 : 0} />
       </mesh>
-      {/* 12 Vertical Iron Bars */}
-      {barOffsets.map(([bx, bz], idx) => (
-        <mesh key={idx} position={[bx, 0.36, bz]} castShadow>
-          <cylinderGeometry args={[0.022, 0.022, 0.72, 8]} />
-          <meshStandardMaterial color="#475569" metalness={0.75} roughness={0.28} />
-        </mesh>
-      ))}
+      {/* 12 Vertical Iron Bars (instanced: 1 draw call) */}
+      <instancedMesh ref={barsRef} args={[barGeo, barMat, barOffsets.length]} castShadow frustumCulled={false} />
     </group>
   );
 }
@@ -632,6 +821,100 @@ function TileBeaconFrame({
           />
         </mesh>
       ))}
+    </group>
+  );
+}
+
+function MonopolyCrown3D({ color }: { color: string }) {
+  const ref = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    if (!ref.current) return;
+    const t = clock.getElapsedTime();
+    ref.current.rotation.y = t * 2.1;
+    ref.current.position.y = 0.36 + Math.sin(t * 3.4) * 0.025;
+  });
+  return (
+    <mesh ref={ref} position={[0, 0.36, 0]} castShadow>
+      <octahedronGeometry args={[0.055, 0]} />
+      <meshStandardMaterial
+        color="#FDE047"
+        emissive={color}
+        emissiveIntensity={0.65}
+        metalness={0.85}
+        roughness={0.18}
+      />
+    </mesh>
+  );
+}
+
+function CornerLandmarks3D({ isNight }: { isNight: boolean }) {
+  const sirenRef = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    if (!sirenRef.current) return;
+    const mat = sirenRef.current.material as THREE.MeshStandardMaterial;
+    const pulse = 0.5 + 0.5 * Math.sin(clock.getElapsedTime() * 6.5);
+    mat.emissiveIntensity = (isNight ? 1.4 : 0.7) + pulse * 0.9;
+  });
+
+  const startTf = TILE_TRANSFORMS[0];
+  const parkTf = TILE_TRANSFORMS[20];
+  const goJailTf = TILE_TRANSFORMS[30];
+
+  return (
+    <group>
+      {/* Tile 0 (MULAI): Miniature Golden Nusantara Gapura Arch on Outer Corner */}
+      <group position={[startTf.x + 0.66, 0.11, startTf.z + 0.66]} rotation={[0, -Math.PI / 4, 0]}>
+        <mesh position={[-0.22, 0.22, 0]} castShadow>
+          <boxGeometry args={[0.09, 0.44, 0.09]} />
+          <meshStandardMaterial color="#B45309" roughness={0.5} metalness={0.3} />
+        </mesh>
+        <mesh position={[0.22, 0.22, 0]} castShadow>
+          <boxGeometry args={[0.09, 0.44, 0.09]} />
+          <meshStandardMaterial color="#B45309" roughness={0.5} metalness={0.3} />
+        </mesh>
+        <mesh position={[0, 0.46, 0]} castShadow>
+          <boxGeometry args={[0.62, 0.09, 0.13]} />
+          <meshStandardMaterial color="#15803D" roughness={0.4} />
+        </mesh>
+        <mesh position={[0, 0.56, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+          <coneGeometry args={[0.26, 0.16, 4]} />
+          <meshStandardMaterial
+            color="#FACC15"
+            emissive="#F59E0B"
+            emissiveIntensity={isNight ? 0.8 : 0.25}
+            metalness={0.75}
+            roughness={0.22}
+          />
+        </mesh>
+      </group>
+
+      {/* Tile 20 (PARKIR BEBAS): Crisp 3D Blue-Gold Parking Signpost on Outer Corner */}
+      <group position={[parkTf.x - 0.66, 0.11, parkTf.z - 0.66]} rotation={[0, Math.PI / 4, 0]}>
+        <mesh position={[0, 0.24, 0]} castShadow>
+          <cylinderGeometry args={[0.025, 0.032, 0.48, 8]} />
+          <meshStandardMaterial color="#CBD5E1" metalness={0.65} roughness={0.3} />
+        </mesh>
+        <mesh position={[0, 0.5, 0]} castShadow>
+          <boxGeometry args={[0.26, 0.24, 0.05]} />
+          <meshStandardMaterial color="#0284C7" roughness={0.35} />
+        </mesh>
+        <mesh position={[0, 0.5, 0]}>
+          <boxGeometry args={[0.29, 0.27, 0.03]} />
+          <meshStandardMaterial color="#FACC15" metalness={0.7} roughness={0.25} />
+        </mesh>
+      </group>
+
+      {/* Tile 30 (MASUK PENJARA): Animated Police Warning Beacon on Outer Corner */}
+      <group position={[goJailTf.x + 0.66, 0.11, goJailTf.z - 0.66]}>
+        <mesh position={[0, 0.18, 0]} castShadow>
+          <cylinderGeometry args={[0.04, 0.07, 0.36, 10]} />
+          <meshStandardMaterial color="#1E293B" metalness={0.6} roughness={0.35} />
+        </mesh>
+        <mesh ref={sirenRef} position={[0, 0.42, 0]}>
+          <cylinderGeometry args={[0.075, 0.085, 0.14, 12]} />
+          <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={1.0} roughness={0.2} />
+        </mesh>
+      </group>
     </group>
   );
 }
@@ -774,25 +1057,21 @@ export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3
                       emissiveIntensity={0.55}
                     />
                   </mesh>
+                  {isMonopoly && <MonopolyCrown3D color={owner.color} />}
                 </group>
               </group>
             )}
 
-            {/* 3D Houses / Hotel */}
+            {/* 3D Hotel (individual Joglo houses are rendered via InstancedJogloHouses) */}
             {prop && prop.houses === 5 && (
               <HouseMesh position={[0, 0.05, -tf.depth / 2 + 0.19]} isHotel isNight={isNight} />
-            )}
-            {prop && prop.houses > 0 && prop.houses < 5 && (
-              <group position={[0, 0.05, -tf.depth / 2 + 0.19]}>
-                {Array.from({ length: prop.houses }).map((_, hIdx) => {
-                  const spread = (hIdx - (prop.houses - 1) / 2) * 0.235;
-                  return <HouseMesh key={hIdx} position={[spread, 0, 0]} isHotel={false} isNight={isNight} />;
-                })}
-              </group>
             )}
           </group>
         );
       })}
+
+      {/* Instanced Joglo Houses across all 40 tiles (6 draw calls total) */}
+      <InstancedJogloHouses state={state} isNight={isNight} />
 
       {/* Corner 20 Free Parking Pot 3D Gold Pile when pot > 0 */}
       {state.houseRules.freeParkingPot && state.freeParkingPot > 0 && (
@@ -806,8 +1085,9 @@ export function Board3D({ state, inspectedTile, timeOfDay, onTileClick }: Board3
         </group>
       )}
 
-      {/* Animated 3D Jail Cage on Tile 10 */}
+      {/* Animated 3D Jail Cage on Tile 10 & Corner Landmarks */}
       <JailCage3D active={anyInJail} />
+      <CornerLandmarks3D isNight={isNight} />
     </group>
   );
 }

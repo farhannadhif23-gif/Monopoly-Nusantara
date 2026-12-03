@@ -12,6 +12,7 @@ import {
 } from '@monopoli/shared';
 import { Eye, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
+import { useModalA11y } from '../hooks/useModalA11y';
 
 export function PropertyCardModal() {
   const {
@@ -32,23 +33,31 @@ export function PropertyCardModal() {
     setPeeking(false);
   }, [pendingIdx, gameState?.turnNumber, gameState?.phase]);
 
-  if (!gameState) return null;
+  const currentPlayer = gameState?.players[gameState.currentPlayerIndex];
+  const isMyTurn = Boolean(
+    currentPlayer &&
+      (playType === 'pass_and_play'
+        ? !currentPlayer.isAI
+        : currentPlayer.id === profile.playerId && !currentPlayer.isAI),
+  );
 
-  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
-  const isMyTurn =
-    playType === 'pass_and_play'
-      ? !currentPlayer.isAI
-      : currentPlayer.id === profile.playerId && !currentPlayer.isAI;
+  const isBuyDecision = Boolean(
+    gameState &&
+      !rolling &&
+      !diceReveal &&
+      !isAnimatingMove &&
+      isMyTurn &&
+      gameState.phase === 'AWAITING_BUY_DECISION' &&
+      gameState.pendingTileIndex !== null,
+  );
+  const tileIndex = isBuyDecision ? gameState!.pendingTileIndex! : inspectedTile;
+  const dialogActive = Boolean(gameState && tileIndex !== null && !(isBuyDecision && peeking));
+  const dialogRef = useModalA11y({
+    active: dialogActive,
+    onClose: isBuyDecision ? () => setPeeking(true) : () => setInspectedTile(null),
+  });
 
-  const isBuyDecision =
-    !rolling &&
-    !diceReveal &&
-    !isAnimatingMove &&
-    isMyTurn &&
-    gameState.phase === 'AWAITING_BUY_DECISION' &&
-    gameState.pendingTileIndex !== null;
-  const tileIndex = isBuyDecision ? gameState.pendingTileIndex! : inspectedTile;
-
+  if (!gameState || !currentPlayer) return null;
   if (tileIndex === null) return null;
   const tile = BOARD_TILES[tileIndex];
 
@@ -113,7 +122,14 @@ export function PropertyCardModal() {
 
   return (
     <div className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-[#132623] border border-amber-400/30 rounded-3xl overflow-hidden shadow-2xl animate-pop-in">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Kartu properti ${tile.name}`}
+        tabIndex={-1}
+        className="w-full max-w-sm bg-[#132623] border border-amber-400/30 rounded-3xl overflow-hidden shadow-2xl animate-pop-in focus:outline-none"
+      >
         {/* Deed Header */}
         <div className="p-4 text-center relative" style={{ backgroundColor: headerColor }}>
           {isBuyDecision ? (

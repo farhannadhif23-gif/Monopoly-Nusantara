@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import { Send, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
+import { useModalA11y } from '../hooks/useModalA11y';
 
 const QUICK_EMOTES = ['🔥 Mantap!', '😂 Ampun Bang!', '🤝 Ayo Deal!', '😱 Waduh!', '🎲 Hoki Banget!'];
 
 export function ChatDrawer() {
   const { showChatDrawer, setShowChatDrawer, chatMessages, sendChat } = useGameStore();
   const [text, setText] = useState('');
+  const dialogRef = useModalA11y({
+    active: showChatDrawer,
+    onClose: () => setShowChatDrawer(false),
+  });
 
   if (!showChatDrawer) return null;
 
@@ -18,7 +23,14 @@ export function ChatDrawer() {
 
   return (
     <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex justify-end">
-      <div className="w-full max-w-xs h-full bg-[#132623] border-l border-amber-400/20 flex flex-col safe-pad animate-pop-in">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Obrolan Room"
+        tabIndex={-1}
+        className="w-full max-w-xs h-full bg-[#132623] border-l border-amber-400/20 flex flex-col safe-pad animate-pop-in focus:outline-none"
+      >
         <div className="p-3.5 border-b border-white/10 flex items-center justify-between">
           <span className="font-display font-bold text-sm text-amber-300">Obrolan Room</span>
           <button

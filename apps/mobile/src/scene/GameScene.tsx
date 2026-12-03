@@ -1,6 +1,8 @@
-import { Canvas } from '@react-three/fiber';
+import { useEffect } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
 import { Sparkles } from '@react-three/drei';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { GameState } from '@monopoli/shared';
 import type { TimeOfDay } from '../store/gameStore';
 import { Board3D } from './Board3D';
@@ -8,6 +10,7 @@ import { NusantaraDiorama } from './NusantaraDiorama';
 import { Tokens3D } from './Tokens3D';
 import { Dice3D } from './Dice3D';
 import { CameraRig, type CameraMode } from './CameraRig';
+import { BuildBurst3D } from './BuildBurst3D';
 
 interface GameSceneProps {
   state: GameState;
@@ -37,6 +40,7 @@ const ATMOSPHERE: Record<
     sunColor: string;
     sunIntensity: number;
     sunPos: [number, number, number];
+    envIntensity: number;
   }
 > = {
   day: {
@@ -45,13 +49,14 @@ const ATMOSPHERE: Record<
     fogNear: 32,
     fogFar: 74,
     ambientColor: '#FFFBEB',
-    ambientIntensity: 0.78,
+    ambientIntensity: 0.36,
     hemiSky: '#E0F2FE',
-    hemiGround: '#0F172A',
-    hemiIntensity: 0.68,
+    hemiGround: '#1E293B',
+    hemiIntensity: 0.56,
     sunColor: '#FEF3C7',
-    sunIntensity: 1.5,
+    sunIntensity: 2.45,
     sunPos: [14, 22, 14],
+    envIntensity: 0.72,
   },
   sunset: {
     bg: '#431407',
@@ -59,13 +64,14 @@ const ATMOSPHERE: Record<
     fogNear: 28,
     fogFar: 68,
     ambientColor: '#FED7AA',
-    ambientIntensity: 0.64,
+    ambientIntensity: 0.32,
     hemiSky: '#FB923C',
     hemiGround: '#1E1B4B',
-    hemiIntensity: 0.68,
-    sunColor: '#F97316',
-    sunIntensity: 1.55,
+    hemiIntensity: 0.52,
+    sunColor: '#FDBA74',
+    sunIntensity: 2.25,
     sunPos: [-16, 12, 14],
+    envIntensity: 0.52,
   },
   night: {
     bg: '#040914',
@@ -73,15 +79,43 @@ const ATMOSPHERE: Record<
     fogNear: 28,
     fogFar: 66,
     ambientColor: '#93C5FD',
-    ambientIntensity: 0.42,
+    ambientIntensity: 0.22,
     hemiSky: '#1E3A8A',
     hemiGround: '#020617',
-    hemiIntensity: 0.48,
+    hemiIntensity: 0.36,
     sunColor: '#BFDBFE',
-    sunIntensity: 0.9,
+    sunIntensity: 1.25,
     sunPos: [10, 18, -10],
+    envIntensity: 0.28,
   },
 };
+
+function ProceduralEnvironment({ intensity }: { intensity: number }) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const roomEnv = new RoomEnvironment();
+    const rt = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = rt.texture;
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    return () => {
+      if (scene.environment === rt.texture) {
+        scene.environment = null;
+      }
+      rt.dispose();
+    };
+  }, [gl, scene]);
+
+  useEffect(() => {
+    scene.environmentIntensity = intensity;
+  }, [scene, intensity]);
+
+  return null;
+}
 
 export function GameScene({
   state,
@@ -107,11 +141,12 @@ export function GameScene({
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.06,
+          toneMappingExposure: 1.04,
         }}
       >
         <color attach="background" args={[atmo.bg]} />
         <fog attach="fog" args={[atmo.fogColor, atmo.fogNear, atmo.fogFar]} />
+        <ProceduralEnvironment intensity={atmo.envIntensity} />
 
         <ambientLight intensity={atmo.ambientIntensity} color={atmo.ambientColor} />
         <hemisphereLight args={[atmo.hemiSky, atmo.hemiGround, atmo.hemiIntensity]} />
@@ -124,6 +159,8 @@ export function GameScene({
           shadow-mapSize-height={2048}
           shadow-bias={-0.0004}
           shadow-normalBias={0.02}
+          shadow-camera-near={2}
+          shadow-camera-far={52}
           shadow-camera-left={-14}
           shadow-camera-right={14}
           shadow-camera-top={14}
@@ -132,7 +169,7 @@ export function GameScene({
         {/* Soft opposing rim fill light for crisp 3D depth on tokens & diorama */}
         <directionalLight
           position={[-atmo.sunPos[0] * 0.65, 9, -atmo.sunPos[2] * 0.65]}
-          intensity={timeOfDay === 'night' ? 0.35 : 0.42}
+          intensity={timeOfDay === 'night' ? 0.35 : 0.45}
           color={timeOfDay === 'sunset' ? '#FDBA74' : '#BAE6FD'}
         />
 
@@ -166,6 +203,7 @@ export function GameScene({
           onMoveComplete={onTokenMoveComplete}
         />
         <Dice3D dice={state.lastDice} rolling={rolling} diceReveal={diceReveal} />
+        <BuildBurst3D />
         <CameraRig
           state={state}
           mode={cameraMode}

@@ -227,7 +227,7 @@ function SingleDie({
       outerRef.current.position.y += (targetY - outerRef.current.position.y) * Math.min(1, dt * 14);
       outerRef.current.position.z += (position[2] - outerRef.current.position.z) * Math.min(1, dt * 14);
 
-      const targetScale = diceReveal ? 1.12 : 1;
+      const targetScale = diceReveal ? 1.18 : 1;
       const s = THREE.MathUtils.lerp(outerRef.current.scale.x, targetScale, Math.min(1, dt * 12));
       outerRef.current.scale.set(s, s, s);
     }
@@ -258,6 +258,46 @@ function SingleDie({
         ))}
       </group>
     </group>
+  );
+}
+
+function TrayRevealShockwave({ active, isDouble }: { active: boolean; isDouble: boolean }) {
+  const ringRef = useRef<THREE.Mesh>(null);
+  const matRef = useRef<THREE.MeshStandardMaterial>(null);
+  const progressRef = useRef(1);
+
+  useEffect(() => {
+    if (active) {
+      progressRef.current = 0;
+    }
+  }, [active]);
+
+  useFrame((_s, delta) => {
+    if (!ringRef.current || !matRef.current) return;
+    if (progressRef.current < 1) {
+      progressRef.current = Math.min(1, progressRef.current + Math.min(delta, 0.05) * 2.2);
+      const t = progressRef.current;
+      const sc = 0.45 + t * 1.15;
+      ringRef.current.visible = true;
+      ringRef.current.scale.set(sc, sc, 1);
+      matRef.current.opacity = (1 - t) * 0.9;
+    } else {
+      ringRef.current.visible = false;
+    }
+  });
+
+  return (
+    <mesh ref={ringRef} visible={false} position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <ringGeometry args={[0.55, 0.68, 32]} />
+      <meshStandardMaterial
+        ref={matRef}
+        color={isDouble ? '#FDE047' : '#34D399'}
+        emissive={isDouble ? '#F59E0B' : '#10B981'}
+        emissiveIntensity={1.2}
+        transparent
+        opacity={0}
+      />
+    </mesh>
   );
 }
 
@@ -320,8 +360,9 @@ export function Dice3D({
         </mesh>
       ))}
       {diceReveal && (
-        <pointLight position={[0, 0.95, 0]} intensity={isDouble ? 2.2 : 1.3} color="#FDE047" distance={4} />
+        <pointLight position={[0, 0.95, 0]} intensity={isDouble ? 2.4 : 1.4} color="#FDE047" distance={4.5} />
       )}
+      <TrayRevealShockwave active={diceReveal} isDouble={isDouble} />
 
       {/* Two Textured + 3D-Pipped Dice */}
       <SingleDie

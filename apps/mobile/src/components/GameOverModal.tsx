@@ -1,16 +1,59 @@
+import type { CSSProperties } from 'react';
 import { formatRupiah } from '@monopoli/shared';
 import { RotateCcw, Trophy } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
+import { useModalA11y } from '../hooks/useModalA11y';
+
+const CONFETTI_PIECES = Array.from({ length: 28 }, (_, i) => ({
+  id: i,
+  left: `${(i * 3.7 + (i % 3) * 1.9) % 100}%`,
+  color: ['#FACC15', '#34D399', '#F97316', '#38BDF8', '#F43F5E', '#FEF08A'][i % 6],
+  delay: `${((i * 0.23) % 2.8).toFixed(2)}s`,
+  duration: `${(2.8 + (i % 5) * 0.55).toFixed(2)}s`,
+  drift: `${(i % 2 === 0 ? 1 : -1) * (16 + (i % 4) * 12)}px`,
+  size: i % 3 === 0 ? 10 : 7,
+}));
 
 export function GameOverModal() {
   const { gameState, playType, startOfflineMatch, goHome } = useGameStore();
-  if (!gameState || gameState.phase !== 'GAME_OVER') return null;
+  const isOpen = Boolean(gameState && gameState.phase === 'GAME_OVER');
+  const dialogRef = useModalA11y({ active: isOpen });
+
+  if (!isOpen || !gameState) return null;
 
   const winner = gameState.players.find((p) => p.id === gameState.winnerId);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#132623] border border-amber-400/50 rounded-3xl p-6 text-center space-y-5 shadow-2xl animate-pop-in">
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-hidden">
+      {/* Celebratory Nusantara Confetti Layer */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+        {CONFETTI_PIECES.map((c) => (
+          <span
+            key={c.id}
+            className="absolute top-0 rounded-xs animate-confetti"
+            style={
+              {
+                left: c.left,
+                width: `${c.size}px`,
+                height: `${Math.round(c.size * 1.6)}px`,
+                backgroundColor: c.color,
+                animationDelay: c.delay,
+                animationDuration: c.duration,
+                '--drift': c.drift,
+              } as CSSProperties
+            }
+          />
+        ))}
+      </div>
+
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Hasil Permainan Monopoli Nusantara"
+        tabIndex={-1}
+        className="relative z-10 w-full max-w-md bg-[#132623] border border-amber-400/50 rounded-3xl p-6 text-center space-y-5 shadow-2xl animate-pop-in focus:outline-none"
+      >
         <div className="mx-auto w-16 h-16 rounded-full bg-amber-400/20 border border-amber-400 flex items-center justify-center text-amber-300">
           <Trophy className="w-8 h-8" />
         </div>

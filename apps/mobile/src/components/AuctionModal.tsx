@@ -8,10 +8,13 @@ import {
 } from '@monopoli/shared';
 import { Gavel } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
+import { useModalA11y } from '../hooks/useModalA11y';
 
 export function AuctionModal() {
   const { gameState, playType, profile, dispatchAction } = useGameStore();
   const [now, setNow] = useState(Date.now());
+  const isOpen = Boolean(gameState && gameState.phase === 'AUCTION' && gameState.auction);
+  const dialogRef = useModalA11y({ active: isOpen });
 
   useEffect(() => {
     if (gameState?.phase !== 'AUCTION') return;
@@ -57,7 +60,14 @@ export function AuctionModal() {
 
   return (
     <div className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#132623] border border-amber-400/45 rounded-3xl overflow-hidden shadow-2xl animate-pop-in">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Lelang ${tile.name}`}
+        tabIndex={-1}
+        className="w-full max-w-md bg-[#132623] border border-amber-400/45 rounded-3xl overflow-hidden shadow-2xl animate-pop-in focus:outline-none"
+      >
         {/* Color Group Strip Header */}
         <div className="px-5 py-3 flex items-center justify-between" style={{ backgroundColor: headerColor }}>
           <div className="flex items-center gap-2 text-white font-display text-lg font-bold drop-shadow-sm">

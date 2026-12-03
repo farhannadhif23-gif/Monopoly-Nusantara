@@ -389,6 +389,7 @@ function AnimatedPlayerToken({
   const activeMoveRef = useRef(false);
   const landSquashRef = useRef(0);
   const facingYawRef = useRef(0);
+  const hopStepRef = useRef(0);
   const tmpTarget = useRef(new THREE.Vector3());
   const onMoveCompleteRef = useRef(onMoveComplete);
   onMoveCompleteRef.current = onMoveComplete;
@@ -459,6 +460,7 @@ function AnimatedPlayerToken({
       onMoveCompleteRef.current?.();
     } else {
       hopQueueRef.current = activeMoveRef.current ? [...hopQueueRef.current, ...waypoints] : waypoints;
+      if (!activeMoveRef.current) hopStepRef.current = 0;
       activeMoveRef.current = true;
     }
   }, [player.id, player.position, player.inJail, tx, ty, tz]);
@@ -479,7 +481,7 @@ function AnimatedPlayerToken({
       if (Math.hypot(dx, dz) > 0.01) {
         facingYawRef.current = Math.atan2(dx, dz);
       }
-      sfx.playHop();
+      sfx.playHop(hopStepRef.current++);
     }
 
     if (hopProgressRef.current < 1) {
@@ -522,7 +524,7 @@ function AnimatedPlayerToken({
           if (Math.hypot(dx, dz) > 0.01) {
             facingYawRef.current = Math.atan2(dx, dz);
           }
-          sfx.playHop();
+          sfx.playHop(hopStepRef.current++);
         } else if (activeMoveRef.current) {
           activeMoveRef.current = false;
           currentTeleportRef.current = false;

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { io, type Socket } from 'socket.io-client';
 import {
+  BOARD_TILES,
   COLOR_GROUP_HEX,
   COLOR_GROUP_TILES,
   DEFAULT_HOUSE_RULES,
@@ -23,6 +24,7 @@ import {
 } from '@monopoli/shared';
 import { sfx } from '../audio/sfx';
 import type { CameraMode } from '../scene/CameraRig';
+import { addCameraTrauma, triggerBuildBurst } from '../scene/sceneEffects';
 
 const SAVE_KEY = 'monopoli_nusantara_save_v1';
 const PROFILE_KEY = 'monopoli_nusantara_profile_v1';
@@ -83,23 +85,76 @@ function persistMatch(playType: 'solo' | 'pass_and_play', gameState: GameState) 
   }
 }
 
-function triggerEventSfx(events: GameEvent[]) {
+type DeferredImpactKind = 'jail' | 'card' | 'bankrupt' | 'win';
+let queuedImpactSfx: DeferredImpactKind[] = [];
+
+function playDeferredImpacts() {
+  if (queuedImpactSfx.length === 0) return;
+  const items = new Set(queuedImpactSfx);
+  queuedImpactSfx = [];
+  if (items.has('card')) sfx.playCard();
+  if (items.has('jail')) {
+    sfx.playJail();
+    addCameraTrauma(0.65);
+  }
+  if (items.has('bankrupt')) {
+    addCameraTrauma(0.75);
+  }
+  if (items.has('win')) {
+    sfx.playWin();
+    addCameraTrauma(0.8);
+  }
+}
+
+function triggerEventSfx(events: GameEvent[], deferImpact = false) {
+  let playedCash = false;
+  let playedPay = false;
   for (const ev of events) {
     if (ev.type === 'DICE_ROLLED') {
       sfx.playDiceRoll();
     } else if (ev.type === 'CASH_CHANGED') {
-      if (ev.delta > 0) sfx.playCash();
-      else if (ev.delta < 0) sfx.playPay();
+      if (!deferImpact) {
+        if (ev.delta > 0 && !playedCash) {
+          sfx.playCash();
+          playedCash = true;
+        } else if (ev.delta < 0 && !playedPay) {
+          sfx.playPay();
+          playedPay = true;
+        }
+        if (ev.delta <= -1_500_000) addCameraTrauma(0.55);
+      }
     } else if (ev.type === 'HOUSE_BUILT') {
       sfx.playBuild();
+      triggerBuildBurst(ev.tileIndex, ev.houses >= 5);
+      addCameraTrauma(ev.houses >= 5 ? 0.36 : 0.24);
     } else if (ev.type === 'AUCTION_STARTED' || ev.type === 'AUCTION_ENDED') {
       sfx.playAuctionGavel();
     } else if (ev.type === 'SENT_TO_JAIL') {
-      sfx.playJail();
+      if (deferImpact) {
+        queuedImpactSfx.push('jail');
+      } else {
+        sfx.playJail();
+        addCameraTrauma(0.65);
+      }
     } else if (ev.type === 'CARD_DRAWN') {
-      sfx.playCard();
+      if (deferImpact) {
+        queuedImpactSfx.push('card');
+      } else {
+        sfx.playCard();
+      }
+    } else if (ev.type === 'PLAYER_BANKRUPT') {
+      if (deferImpact) {
+        queuedImpactSfx.push('bankrupt');
+      } else {
+        addCameraTrauma(0.75);
+      }
     } else if (ev.type === 'GAME_OVER') {
-      sfx.playWin();
+      if (deferImpact) {
+        queuedImpactSfx.push('win');
+      } else {
+        sfx.playWin();
+        addCameraTrauma(0.8);
+      }
     }
   }
 }
@@ -125,17 +180,27 @@ export interface DiceRevealInfo {
   sentToJail: boolean;
   freedFromJail: boolean;
   stayedInJail: boolean;
+  destTileName: string | null;
+  revealDurationMs: number;
+}
+
+export interface TurnBannerInfo {
+  playerName: string;
+  playerColor: string;
+  isMyTurn: boolean;
 }
 
 let popupSeq = 1;
 let moveAnimSeq = 1;
 let monopolySeq = 1;
 let rollSeq = 1;
+let turnBannerSeq = 1;
 
 function extractDiceRevealInfo(
   events: GameEvent[],
   state: GameState | null,
   hasMoved: boolean,
+  revealDurationMs: number,
 ): DiceRevealInfo | null {
   const rollEv = events.find((e): e is Extract<GameEvent, { type: 'DICE_ROLLED' }> => e.type === 'DICE_ROLLED');
   if (!rollEv) return null;
@@ -143,6 +208,11 @@ function extractDiceRevealInfo(
   const sentToJail = events.some((e) => e.type === 'SENT_TO_JAIL' && e.playerId === rollEv.playerId);
   const freedFromJail = events.some((e) => e.type === 'LEFT_JAIL' && e.playerId === rollEv.playerId);
   const stayedInJail = Boolean(pl?.inJail && !hasMoved && !sentToJail && !freedFromJail);
+  const firstMove = events.find(
+    (e): e is Extract<GameEvent, { type: 'PLAYER_MOVED' }> =>
+      e.type === 'PLAYER_MOVED' && e.playerId === rollEv.playerId && e.from !== e.to,
+  );
+  const destTileName = firstMove ? (BOARD_TILES[firstMove.to]?.name ?? null) : null;
   return {
     dice: rollEv.dice,
     playerName: pl?.name ?? 'Pemain',
@@ -151,6 +221,8 @@ function extractDiceRevealInfo(
     sentToJail,
     freedFromJail,
     stayedInJail,
+    destTileName,
+    revealDurationMs,
   };
 }
 
@@ -231,8 +303,12 @@ interface GameStore {
   isAnimatingMove: boolean;
   pendingMoveLegs: Record<string, MoveLeg[]>;
   monopolyBanner: MonopolyBanner | null;
+  turnBanner: TurnBannerInfo | null;
   muted: boolean;
   bgmOn: boolean;
+  masterVolume: number;
+  sfxVolume: number;
+  bgmVolume: number;
   toast: string | null;
   inspectedTile: number | null;
   showManageModal: boolean;
@@ -243,6 +319,7 @@ interface GameStore {
   unreadChat: number;
   aiSpeed: 1 | 2;
   cashPopups: CashPopup[];
+  queuedCashPopups: CashPopup[];
 
   // Setup config for offline lobby
   offlineMode: GameMode;
@@ -256,10 +333,16 @@ interface GameStore {
   setCameraMode: (mode: CameraMode) => void;
   cycleTimeOfDay: () => void;
   clearMonopolyBanner: () => void;
+  clearTurnBanner: () => void;
+  dismissDiceReveal: () => void;
   setAnimatingMove: (v: boolean) => void;
   consumeMoveLegs: (playerId: string) => MoveLeg[] | undefined;
   toggleMute: () => void;
   toggleBgm: () => void;
+  setMasterVolume: (v: number) => void;
+  setSfxVolume: (v: number) => void;
+  setBgmVolume: (v: number) => void;
+  flushQueuedCashPopups: () => void;
   toggleAiSpeed: () => void;
   setToast: (msg: string | null) => void;
   setInspectedTile: (idx: number | null) => void;
@@ -300,6 +383,8 @@ interface GameStore {
 const DEFAULT_SERVER_URL =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SERVER_URL ?? 'http://localhost:3001';
 
+const INITIAL_AUDIO = sfx.getVolumes();
+
 export const useGameStore = create<GameStore>((set, get) => ({
   screen: 'home',
   playType: 'solo',
@@ -318,8 +403,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   isAnimatingMove: false,
   pendingMoveLegs: {},
   monopolyBanner: null,
-  muted: false,
+  turnBanner: null,
+  muted: INITIAL_AUDIO.muted,
   bgmOn: false,
+  masterVolume: INITIAL_AUDIO.master,
+  sfxVolume: INITIAL_AUDIO.sfx,
+  bgmVolume: INITIAL_AUDIO.bgm,
   toast: null,
   inspectedTile: null,
   showManageModal: false,
@@ -330,6 +419,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   unreadChat: 0,
   aiSpeed: 1,
   cashPopups: [],
+  queuedCashPopups: [],
 
   offlineMode: 'classic',
   offlineHouseRules: { ...DEFAULT_HOUSE_RULES },
@@ -358,7 +448,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
       timeOfDay: s.timeOfDay === 'day' ? 'sunset' : s.timeOfDay === 'sunset' ? 'night' : 'day',
     })),
   clearMonopolyBanner: () => set({ monopolyBanner: null }),
-  setAnimatingMove: (isAnimatingMove) => set({ isAnimatingMove }),
+  clearTurnBanner: () => set({ turnBanner: null }),
+  dismissDiceReveal: () => {
+    if (!get().diceReveal) return;
+    rollSeq++;
+    set({ diceReveal: false });
+    if (!get().isAnimatingMove) {
+      get().flushQueuedCashPopups();
+    }
+  },
+  setAnimatingMove: (isAnimatingMove) => {
+    set({ isAnimatingMove });
+    if (!isAnimatingMove) {
+      get().flushQueuedCashPopups();
+    }
+  },
   consumeMoveLegs: (playerId) => {
     const legs = get().pendingMoveLegs[playerId];
     if (!legs) return undefined;
@@ -368,6 +472,34 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return { pendingMoveLegs: rest };
     });
     return legs;
+  },
+
+  flushQueuedCashPopups: () => {
+    playDeferredImpacts();
+    const queued = get().queuedCashPopups;
+    if (queued.length === 0) return;
+    let hasPositive = false;
+    let hasNegative = false;
+    let maxNeg = 0;
+    for (const p of queued) {
+      if (p.delta > 0) hasPositive = true;
+      else if (p.delta < 0) {
+        hasNegative = true;
+        if (p.delta < maxNeg) maxNeg = p.delta;
+      }
+    }
+    if (hasNegative) sfx.playPay();
+    else if (hasPositive) sfx.playCash();
+    if (maxNeg <= -1_500_000) addCameraTrauma(0.55);
+
+    const ids = new Set(queued.map((f) => f.id));
+    set((st) => ({
+      queuedCashPopups: [],
+      cashPopups: [...st.cashPopups, ...queued].slice(-4),
+    }));
+    setTimeout(() => {
+      set((st) => ({ cashPopups: st.cashPopups.filter((c) => !ids.has(c.id)) }));
+    }, 2300);
   },
 
   toggleMute: () =>
@@ -382,6 +514,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const bgmOn = sfx.toggleBgm();
       return { bgmOn };
     }),
+
+  setMasterVolume: (v) => {
+    sfx.setMasterVolume(v);
+    set({ masterVolume: sfx.getVolumes().master });
+  },
+
+  setSfxVolume: (v) => {
+    sfx.setSfxVolume(v);
+    set({ sfxVolume: sfx.getVolumes().sfx });
+  },
+
+  setBgmVolume: (v) => {
+    sfx.setBgmVolume(v);
+    set({ bgmVolume: sfx.getVolumes().bgm });
+  },
 
   toggleAiSpeed: () =>
     set((s) => ({
@@ -403,6 +550,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       s.leaveOnlineRoom();
     }
     rollSeq++;
+    queuedImpactSfx = [];
     set({
       screen: 'home',
       gameState: null,
@@ -418,6 +566,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       diceReveal: false,
       lastDiceInfo: null,
       pendingMoveLegs: {},
+      cashPopups: [],
+      queuedCashPopups: [],
     });
   },
 
@@ -425,6 +575,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const saved = loadSavedMatch();
     if (!saved) return;
     rollSeq++;
+    queuedImpactSfx = [];
     set({
       screen: 'game',
       playType: saved.playType,
@@ -435,6 +586,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       diceReveal: false,
       lastDiceInfo: null,
       pendingMoveLegs: {},
+      cashPopups: [],
+      queuedCashPopups: [],
     });
   },
 
@@ -486,6 +639,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
     persistMatch(s.playType === 'solo' ? 'solo' : 'pass_and_play', gameState);
     rollSeq++;
+    queuedImpactSfx = [];
     set({
       screen: 'game',
       gameState,
@@ -496,6 +650,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       diceReveal: false,
       lastDiceInfo: null,
       pendingMoveLegs: {},
+      cashPopups: [],
+      queuedCashPopups: [],
     });
   },
 
@@ -533,8 +689,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ gameState, screen: 'game' });
     });
     sock.on('game:events', (events: GameEvent[]) => {
-      triggerEventSfx(events);
       const gs = get().gameState ?? get().room?.gameState ?? null;
+      const legs = extractMoveLegs(events);
+      const hasLegs = Object.keys(legs).length > 0;
+      const onlineRevealMs = 1550;
+      const diceInfo = extractDiceRevealInfo(events, gs, hasLegs, onlineRevealMs);
+      const rolled = diceInfo !== null;
+      const deferCash = rolled || hasLegs || get().rolling || get().diceReveal || get().isAnimatingMove;
+
+      triggerEventSfx(events, deferCash);
+
       if (gs) {
         const fresh: CashPopup[] = [];
         for (const ev of events) {
@@ -544,17 +708,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }
         }
         if (fresh.length > 0) {
-          set((st) => ({ cashPopups: [...st.cashPopups, ...fresh].slice(-4) }));
-          const ids = new Set(fresh.map((f) => f.id));
-          setTimeout(() => {
-            set((st) => ({ cashPopups: st.cashPopups.filter((c) => !ids.has(c.id)) }));
-          }, 2300);
+          if (deferCash) {
+            set((st) => ({ queuedCashPopups: [...st.queuedCashPopups, ...fresh].slice(-4) }));
+          } else {
+            set((st) => ({ cashPopups: [...st.cashPopups, ...fresh].slice(-4) }));
+            const ids = new Set(fresh.map((f) => f.id));
+            setTimeout(() => {
+              set((st) => ({ cashPopups: st.cashPopups.filter((c) => !ids.has(c.id)) }));
+            }, 2300);
+          }
         }
       }
-      const legs = extractMoveLegs(events);
-      const hasLegs = Object.keys(legs).length > 0;
-      const diceInfo = extractDiceRevealInfo(events, gs, hasLegs);
-      const rolled = diceInfo !== null;
       if (hasLegs || rolled) {
         set((st) => ({
           isAnimatingMove: hasLegs ? true : st.isAnimatingMove,
@@ -567,7 +731,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       if (hasLegs) {
         const animId = ++moveAnimSeq;
         setTimeout(() => {
-          if (moveAnimSeq === animId && get().isAnimatingMove) set({ isAnimatingMove: false });
+          if (moveAnimSeq === animId && get().isAnimatingMove) {
+            set({ isAnimatingMove: false });
+            get().flushQueuedCashPopups();
+          }
         }, 15000);
       }
       if (rolled && diceInfo) {
@@ -575,13 +742,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
         setTimeout(() => {
           if (rollSeq !== seq) return;
           sfx.playDiceLand();
-          if (diceInfo.isDouble) sfx.playDoubleDice();
+          if (diceInfo.isDouble) {
+            sfx.playDoubleDice();
+            addCameraTrauma(0.35);
+          }
           set({ rolling: false, diceReveal: true });
         }, 760);
         setTimeout(() => {
           if (rollSeq !== seq) return;
           set({ diceReveal: false });
-        }, 760 + 1150);
+          if (!get().isAnimatingMove) {
+            get().flushQueuedCashPopups();
+          }
+        }, 760 + onlineRevealMs);
+      }
+      const turnEv = events.find((e): e is Extract<GameEvent, { type: 'TURN_CHANGED' }> => e.type === 'TURN_CHANGED');
+      if (turnEv && gs) {
+        const nextPl = gs.players.find((p) => p.id === turnEv.nextPlayerId);
+        if (nextPl) {
+          const tbSeq = ++turnBannerSeq;
+          set({
+            turnBanner: {
+              playerName: nextPl.name,
+              playerColor: nextPl.color,
+              isMyTurn: nextPl.id === get().profile.playerId && !nextPl.isAI,
+            },
+          });
+          setTimeout(() => {
+            if (turnBannerSeq === tbSeq) set({ turnBanner: null });
+          }, 1600);
+        }
       }
     });
     sock.on('game:error', (err: string) => set({ toast: err }));
@@ -697,7 +887,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
-    triggerEventSfx(res.events);
+    const legs = extractMoveLegs(res.events);
+    const moved = Object.keys(legs).length > 0;
+    const isFastAI =
+      s.playType === 'solo' && s.aiSpeed === 2 && Boolean(res.state.players[res.state.currentPlayerIndex]?.isAI);
+    const rollMs = isFastAI ? 460 : 760;
+    const revealMs = isFastAI ? 720 : 1550;
+    const diceInfo = extractDiceRevealInfo(res.events, res.state, moved, revealMs);
+    const rolled = diceInfo !== null;
+    const deferCash = rolled || moved || s.rolling || s.diceReveal || s.isAnimatingMove;
+
+    triggerEventSfx(res.events, deferCash);
     const freshPopups: CashPopup[] = [];
     for (const ev of res.events) {
       if (ev.type === 'CASH_CHANGED' && ev.delta !== 0) {
@@ -706,39 +906,60 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
     if (freshPopups.length > 0) {
-      set((st) => ({ cashPopups: [...st.cashPopups, ...freshPopups].slice(-4) }));
-      const ids = new Set(freshPopups.map((f) => f.id));
-      setTimeout(() => {
-        set((st) => ({ cashPopups: st.cashPopups.filter((c) => !ids.has(c.id)) }));
-      }, 2300);
+      if (deferCash) {
+        set((st) => ({ queuedCashPopups: [...st.queuedCashPopups, ...freshPopups].slice(-4) }));
+      } else {
+        set((st) => ({ cashPopups: [...st.cashPopups, ...freshPopups].slice(-4) }));
+        const ids = new Set(freshPopups.map((f) => f.id));
+        setTimeout(() => {
+          set((st) => ({ cashPopups: st.cashPopups.filter((c) => !ids.has(c.id)) }));
+        }, 2300);
+      }
     }
 
-    const legs = extractMoveLegs(res.events);
-    const moved = Object.keys(legs).length > 0;
-    const diceInfo = extractDiceRevealInfo(res.events, res.state, moved);
-    const rolled = diceInfo !== null;
     if (moved) {
       const animId = ++moveAnimSeq;
       setTimeout(() => {
-        if (moveAnimSeq === animId && get().isAnimatingMove) set({ isAnimatingMove: false });
+        if (moveAnimSeq === animId && get().isAnimatingMove) {
+          set({ isAnimatingMove: false });
+          get().flushQueuedCashPopups();
+        }
       }, 15000);
     }
     if (rolled && diceInfo) {
       const seq = ++rollSeq;
-      const isFastAI =
-        s.playType === 'solo' && s.aiSpeed === 2 && Boolean(res.state.players[res.state.currentPlayerIndex]?.isAI);
-      const rollMs = isFastAI ? 460 : 760;
-      const revealMs = isFastAI ? 620 : 1180;
       setTimeout(() => {
         if (rollSeq !== seq) return;
         sfx.playDiceLand();
-        if (diceInfo.isDouble) sfx.playDoubleDice();
+        if (diceInfo.isDouble) {
+          sfx.playDoubleDice();
+          addCameraTrauma(0.35);
+        }
         set({ rolling: false, diceReveal: true });
       }, rollMs);
       setTimeout(() => {
         if (rollSeq !== seq) return;
         set({ diceReveal: false });
+        if (!get().isAnimatingMove) {
+          get().flushQueuedCashPopups();
+        }
       }, rollMs + revealMs);
+    }
+
+    let nextTurnBanner: TurnBannerInfo | null = null;
+    if (res.events.some((e) => e.type === 'TURN_CHANGED') && res.state.phase !== 'GAME_OVER') {
+      const nextPl = res.state.players[res.state.currentPlayerIndex];
+      if (nextPl && s.playType !== 'pass_and_play') {
+        const tbSeq = ++turnBannerSeq;
+        nextTurnBanner = {
+          playerName: nextPl.name,
+          playerColor: nextPl.color,
+          isMyTurn: nextPl.id === s.profile.playerId && !nextPl.isAI,
+        };
+        setTimeout(() => {
+          if (turnBannerSeq === tbSeq) set({ turnBanner: null });
+        }, 1600);
+      }
     }
 
     persistMatch(s.playType === 'solo' ? 'solo' : 'pass_and_play', res.state);
@@ -773,6 +994,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       isAnimatingMove: moved ? true : st.isAnimatingMove,
       pendingMoveLegs: moved ? { ...st.pendingMoveLegs, ...legs } : st.pendingMoveLegs,
       monopolyBanner: banner ?? st.monopolyBanner,
+      turnBanner: nextTurnBanner ?? st.turnBanner,
       showManageModal: closeModals ? false : st.showManageModal,
       showTradeModal: closeModals ? false : st.showTradeModal,
     }));
