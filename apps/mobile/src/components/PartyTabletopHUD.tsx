@@ -4,7 +4,9 @@ import {
   COLOR_GROUP_HEX,
   COLOR_GROUP_TILES,
   JAIL_FINE,
+  TRANSPORT_TILES,
   calculateNetWorth,
+  canUseGarudaReroll,
   formatRupiah,
   ownsFullColorGroup,
   type ColorGroup,
@@ -84,6 +86,8 @@ export function PartyTabletopHUD() {
     setBgmVolume,
     aiSpeed,
     toggleAiSpeed,
+    graphicsQuality,
+    toggleGraphicsQuality,
     playerBubbles,
     sendPlayerEmote,
     dispatchAction,
@@ -210,6 +214,14 @@ export function PartyTabletopHUD() {
                   <span className="font-mono">{formatCountdown(partyRemainingMs)}</span>
                 </>
               )}
+            </span>
+          )}
+          {gameState.activeEvent && (
+            <span
+              title={gameState.activeEvent.description}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200 font-bold truncate max-w-[175px]"
+            >
+              📣 {gameState.activeEvent.title} ({gameState.activeEvent.remainingRounds}R)
             </span>
           )}
           <span className="hidden md:inline text-slate-300 truncate max-w-[140px]">{currentTile.name}</span>
@@ -393,18 +405,54 @@ export function PartyTabletopHUD() {
                                 Kartu Bebas
                               </button>
                             )}
-                            {p.cash >= JAIL_FINE && (
+                            {((gameState.houseRules.tokenSkills && p.token === 'wayang' && !p.usedWayangEscape) ||
+                              p.cash >= JAIL_FINE) && (
                               <button
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => dispatchAction({ type: 'PAY_JAIL_FINE', playerId: p.id })}
                                 className="flex-1 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-45 text-[10px] font-bold text-slate-950"
                               >
-                                Denda {formatRupiah(JAIL_FINE, true)}
+                                {gameState.houseRules.tokenSkills && p.token === 'wayang' && !p.usedWayangEscape
+                                  ? '🎭 Bebas GRATIS'
+                                  : `Denda ${formatRupiah(JAIL_FINE, true)}`}
                               </button>
                             )}
                           </div>
                         )}
+
+                        {!isBusy && canUseGarudaReroll(gameState, p.id) && (
+                          <button
+                            type="button"
+                            onClick={() => dispatchAction({ type: 'GARUDA_REROLL', playerId: p.id })}
+                            className="w-full py-1.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-bold text-[10px] shadow"
+                          >
+                            🦅 Skill Garuda: Lempar Ulang
+                          </button>
+                        )}
+
+                        {!isBusy &&
+                          gameState.activeEvent?.id === 'festival_mudik' &&
+                          !gameState.usedMudikTravelThisTurn &&
+                          (gameState.phase === 'WAITING_ROLL' || gameState.phase === 'TURN_END') &&
+                          TRANSPORT_TILES.includes(p.position as (typeof TRANSPORT_TILES)[number]) &&
+                          gameState.properties[p.position]?.ownerId === p.id && (() => {
+                            const target = TRANSPORT_TILES.find(
+                              (idx) => idx !== p.position && gameState.properties[idx]?.ownerId === p.id,
+                            );
+                            if (target === undefined) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  dispatchAction({ type: 'FAST_TRAVEL_TRANSPORT', playerId: p.id, targetTileIndex: target })
+                                }
+                                className="w-full py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-[10px] shadow"
+                              >
+                                🚆 Mudik → {BOARD_TILES[target].name}
+                              </button>
+                            );
+                          })()}
 
                         <div className="flex items-center gap-1.5">
                           {gameState.phase === 'WAITING_ROLL' && (
@@ -610,6 +658,18 @@ export function PartyTabletopHUD() {
                 {muted ? 'Suara: Bisu' : 'Suara: Aktif'}
               </button>
             </div>
+            <button
+              type="button"
+              onClick={toggleGraphicsQuality}
+              className={`w-full py-1.5 px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-between ${
+                graphicsQuality === 'eco'
+                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                  : 'bg-[#0C1917] border-white/15 text-slate-200'
+              }`}
+            >
+              <span>Grafis 3D</span>
+              <span>{graphicsQuality === 'eco' ? '🔋 Hemat Baterai' : '✨ Tinggi'}</span>
+            </button>
             <div className="space-y-1 pt-1 border-t border-white/10">
               {(
                 [

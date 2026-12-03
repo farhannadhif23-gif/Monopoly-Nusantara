@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { TOKEN_DEFS, type TokenId } from '@monopoli/shared';
+import { TOKEN_DEFS, TOKEN_SKILL_DESCRIPTIONS, type TokenId } from '@monopoli/shared';
 import { BookOpen, Globe, Music, Play, RotateCcw, Smartphone, Sparkles, User, Volume2, VolumeX, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
@@ -132,10 +132,14 @@ export function HomeScreen() {
               );
             })}
           </div>
-          <div className="mt-2.5 px-3 py-1.5 rounded-xl bg-[#0C1917]/75 border border-white/10 text-[11px] text-emerald-100/80 flex items-center justify-between gap-2">
-            <span>
+          <div className="mt-2.5 px-3 py-2 rounded-xl bg-[#0C1917]/75 border border-white/10 text-[11px] text-emerald-100/80 space-y-0.5">
+            <div>
               <strong className="text-amber-300">{selectedToken.name}:</strong> {selectedToken.description}
-            </span>
+            </div>
+            <div className="text-[10px] text-emerald-300/90">
+              ✨ Skill <b>{TOKEN_SKILL_DESCRIPTIONS[selectedToken.id].title}</b>:{' '}
+              {TOKEN_SKILL_DESCRIPTIONS[selectedToken.id].desc}
+            </div>
           </div>
         </div>
 

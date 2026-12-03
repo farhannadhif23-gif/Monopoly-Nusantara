@@ -6,6 +6,7 @@ import { HomeScreen } from './components/HomeScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { GameHUD } from './components/GameHUD';
 import { PartyTabletopHUD } from './components/PartyTabletopHUD';
+import { MiniEventArena } from './components/MiniEventArena';
 import { PropertyCardModal } from './components/PropertyCardModal';
 import { AuctionModal } from './components/AuctionModal';
 import { ManagePropertiesModal } from './components/ManagePropertiesModal';
@@ -30,6 +31,11 @@ export default function App() {
   const cameraMode = useGameStore((s) => s.cameraMode);
   const cameraFocusTrigger = useGameStore((s) => s.cameraFocusTrigger);
   const partyCameraFollow = useGameStore((s) => s.partyCameraFollow);
+  const partyMiniEventsEnabled = useGameStore((s) => s.partyMiniEventsEnabled);
+  const activeMiniEvent = useGameStore((s) => s.activeMiniEvent);
+  const lastMiniEventRound = useGameStore((s) => s.lastMiniEventRound);
+  const triggerMiniEvent = useGameStore((s) => s.triggerMiniEvent);
+  const graphicsQuality = useGameStore((s) => s.graphicsQuality);
   const timeOfDay = useGameStore((s) => s.timeOfDay);
   const rolling = useGameStore((s) => s.rolling);
   const diceReveal = useGameStore((s) => s.diceReveal);
@@ -79,12 +85,43 @@ export default function App() {
       return;
     }
     const isFinalDuel = totalPlayerCount >= 3 && activePlayerCount <= 2;
-    if (gamePhase === 'AUCTION' || gamePhase === 'DEBT_RESOLUTION' || isFinalDuel) {
+    if (gamePhase === 'AUCTION' || gamePhase === 'DEBT_RESOLUTION' || isFinalDuel || Boolean(activeMiniEvent)) {
       sfx.setContextTrack('tension');
       return;
     }
     sfx.setContextTrack('main');
-  }, [screen, gamePhase, activePlayerCount, totalPlayerCount]);
+  }, [screen, gamePhase, activePlayerCount, totalPlayerCount, activeMiniEvent]);
+
+  // Auto-trigger 4-Corner Multi-Touch Mini-Event every 4 rounds in Mode 1 HP 4 Orang
+  const roundNumber = gameState?.roundNumber ?? 1;
+  useEffect(() => {
+    if (
+      screen !== 'game' ||
+      playType !== 'party_local' ||
+      !partyMiniEventsEnabled ||
+      activeMiniEvent ||
+      !gameState ||
+      gameState.phase !== 'WAITING_ROLL'
+    ) {
+      return;
+    }
+    if (rolling || diceReveal || isAnimatingMove) return;
+    if (roundNumber >= 4 && roundNumber % 4 === 0 && roundNumber > lastMiniEventRound) {
+      triggerMiniEvent(undefined, roundNumber);
+    }
+  }, [
+    screen,
+    playType,
+    partyMiniEventsEnabled,
+    activeMiniEvent,
+    gameState,
+    roundNumber,
+    lastMiniEventRound,
+    rolling,
+    diceReveal,
+    isAnimatingMove,
+    triggerMiniEvent,
+  ]);
 
   // NFR-02: Auto-reconnect to active online room after browser refresh within grace period
   useEffect(() => {
@@ -124,13 +161,13 @@ export default function App() {
     ) {
       return;
     }
-    if (rolling || diceReveal || isAnimatingMove) return;
+    if (rolling || diceReveal || isAnimatingMove || activeMiniEvent) return;
     const delayMs = aiSpeed === 3 ? 120 : aiSpeed === 2 ? 300 : 650;
     const timer = window.setTimeout(() => {
       stepLocalAI();
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [screen, playType, gameState, rolling, diceReveal, isAnimatingMove, aiSpeed, stepLocalAI]);
+  }, [screen, playType, gameState, rolling, diceReveal, isAnimatingMove, activeMiniEvent, aiSpeed, stepLocalAI]);
 
   // Keyboard shortcut for PC players: Space = Roll Dice / End Turn
   useEffect(() => {
@@ -290,6 +327,7 @@ export default function App() {
           speedMultiplier={speedMultiplier}
           inspectedTile={inspectedTile}
           highlightedOwnerId={highlightedOwnerId}
+          graphicsQuality={graphicsQuality}
           onTileClick={handleTileClick}
           onTokenMoveComplete={handleTokenMoveComplete}
           onFastForward={handleFastForward}
@@ -455,6 +493,7 @@ export default function App() {
       <TradeModal />
       {animationsSettled && <DebtModal />}
       {animationsSettled && <GameOverModal />}
+      <MiniEventArena />
       <ChatDrawer />
       {toastBanner}
       {infoToastBanner}

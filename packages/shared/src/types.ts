@@ -83,11 +83,28 @@ export interface HouseRules {
   doubleStartBonus: boolean;
   noAuction: boolean;
   noRentInJail: boolean;
+  nusantaraEvents?: boolean;
+  tokenSkills?: boolean;
+}
+
+export type NusantaraEventId =
+  | 'festival_mudik'
+  | 'bazar_umkm'
+  | 'pekan_bebas_pajak'
+  | 'booming_pariwisata';
+
+export interface ActiveWorldEvent {
+  id: NusantaraEventId;
+  title: string;
+  description: string;
+  remainingRounds: number;
+  targetGroup?: ColorGroup;
 }
 
 export type TurnPhase =
   | 'WAITING_ROLL'
   | 'AWAITING_BUY_DECISION'
+  | 'CHOOSE_CARD'
   | 'AUCTION'
   | 'TRADE_PENDING'
   | 'DEBT_RESOLUTION'
@@ -117,6 +134,8 @@ export interface PlayerState {
   freeJailCards: number;
   bankrupt: boolean;
   consecutiveDoubles: number;
+  usedWayangEscape?: boolean;
+  lastGarudaRerollTurn?: number;
 }
 
 export interface AuctionState {
@@ -208,6 +227,10 @@ export interface GameState {
   danaUmumDeck: string[];
   kesempatanDeck: string[];
   lastCard: CardDef | null;
+  pendingCardChoices?: [CardDef, CardDef] | null;
+  pendingCardDiceTotal?: number;
+  activeEvent?: ActiveWorldEvent | null;
+  usedMudikTravelThisTurn?: boolean;
   winnerId: string | null;
   rankings: Array<{ playerId: string; netWorth: number; bankrupt: boolean }>;
   logs: string[];
@@ -255,7 +278,11 @@ export type GameAction =
   | { type: 'AUTO_LIQUIDATE_DEBT'; playerId: string }
   | { type: 'DECLARE_BANKRUPTCY'; playerId: string }
   | { type: 'END_TURN'; playerId: string }
-  | { type: 'FINISH_BY_NET_WORTH'; reason?: string };
+  | { type: 'FINISH_BY_NET_WORTH'; reason?: string }
+  | { type: 'CHOOSE_CARD'; playerId: string; cardId: string }
+  | { type: 'GARUDA_REROLL'; playerId: string; forcedDice?: [number, number]; now?: number }
+  | { type: 'FAST_TRAVEL_TRANSPORT'; playerId: string; targetTileIndex: number }
+  | { type: 'AWARD_BONUS_CASH'; playerId: string; amount: number; reason: string };
 
 export type GameEvent =
   | { type: 'DICE_ROLLED'; playerId: string; dice: [number, number]; isDouble: boolean; rollId?: string }
@@ -286,6 +313,7 @@ export type GameEvent =
   | { type: 'DEBT_STARTED'; debt: DebtState }
   | { type: 'PLAYER_BANKRUPT'; playerId: string; creditorId: string | null }
   | { type: 'TURN_CHANGED'; nextPlayerId: string; turnNumber: number }
+  | { type: 'WORLD_EVENT_STARTED'; event: ActiveWorldEvent }
   | { type: 'GAME_OVER'; winnerId: string };
 
 export interface ActionResult {

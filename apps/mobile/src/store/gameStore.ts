@@ -32,6 +32,25 @@ const SAVE_KEY = 'monopoli_nusantara_save_v1';
 const PROFILE_KEY = 'monopoli_nusantara_profile_v1';
 const TAB_PLAYER_ID_KEY = 'monopoli_nusantara_tab_player_id_v1';
 const ONLINE_SESSION_KEY = 'monopoli_nusantara_online_session_v1';
+const GRAPHICS_KEY = 'monopoli_nusantara_gfx_v1';
+
+export type GraphicsQuality = 'high' | 'eco';
+
+export interface ActiveMiniEvent {
+  id: number;
+  kind: 'rebutan_thr' | 'panjat_pinang';
+  reward: number;
+}
+
+function loadGraphicsQuality(): GraphicsQuality {
+  try {
+    const raw = localStorage.getItem(GRAPHICS_KEY);
+    if (raw === 'eco' || raw === 'high') return raw;
+  } catch {
+    // ignore
+  }
+  return 'high';
+}
 
 interface SavedOnlineSession {
   code: string;
@@ -296,6 +315,9 @@ function triggerEventSfx(events: GameEvent[], state: GameState | null, deferImpa
     } else if (ev.type === 'AUCTION_ENDED') {
       sfx.playAuctionGavel();
       addCameraTrauma(0.32);
+    } else if (ev.type === 'WORLD_EVENT_STARTED') {
+      sfx.playEventHorn();
+      addCameraTrauma(0.28);
     } else if (ev.type === 'SENT_TO_JAIL') {
       if (deferImpact) {
         queuedImpactSfx.push('jail');
@@ -398,6 +420,7 @@ export interface PlayerBubble {
 
 let popupSeq = 1;
 let bubbleSeq = 1;
+let miniEventSeq = 1;
 let rentNoticeSeq = 1;
 let presenceNoticeSeq = 1;
 let turnToastSeq = 1;
@@ -441,6 +464,8 @@ function resetTransientMatchState() {
     activeRentNotice: null as RentNotice | null,
     queuedRentNotices: [] as RentNotice[],
     playerBubbles: [] as PlayerBubble[],
+    activeMiniEvent: null as ActiveMiniEvent | null,
+    lastMiniEventRound: 0,
   };
 }
 
@@ -714,6 +739,10 @@ interface GameStore {
   partySlots: PartySlotConfig[];
   partyTurnTimerSec: 0 | 25 | 40;
   partyCameraFollow: boolean;
+  partyMiniEventsEnabled: boolean;
+  activeMiniEvent: ActiveMiniEvent | null;
+  lastMiniEventRound: number;
+  graphicsQuality: GraphicsQuality;
 
   setProfile: (patch: Partial<Profile>) => void;
   setServerUrl: (url: string) => void;
@@ -761,6 +790,10 @@ interface GameStore {
   updatePartySlot: (index: number, patch: Partial<PartySlotConfig>) => void;
   setPartyTurnTimerSec: (sec: 0 | 25 | 40) => void;
   togglePartyCameraFollow: () => void;
+  setPartyMiniEventsEnabled: (v: boolean) => void;
+  triggerMiniEvent: (kind?: 'rebutan_thr' | 'panjat_pinang', roundNumber?: number) => void;
+  completeMiniEvent: (winnerId: string | null) => void;
+  toggleGraphicsQuality: () => void;
   startOfflineMatch: () => void;
 
   // Online actions
@@ -851,7 +884,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   queuedRentNotices: [],
 
   offlineMode: 'classic',
-  offlineHouseRules: { ...DEFAULT_HOUSE_RULES },
+  offlineHouseRules: { ...DEFAULT_HOUSE_RULES, nusantaraEvents: true, tokenSkills: true },
   offlineAICount: 3,
   offlineAIDifficulty: 'pintar',
 
@@ -859,6 +892,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   partySlots: createDefaultPartySlots(INITIAL_PROFILE),
   partyTurnTimerSec: 0,
   partyCameraFollow: false,
+  partyMiniEventsEnabled: true,
+  activeMiniEvent: null,
+  lastMiniEventRound: 0,
+  graphicsQuality: loadGraphicsQuality(),
 
   setProfile: (patch) =>
     set((s) => {
@@ -1181,6 +1218,48 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setPartyTurnTimerSec: (partyTurnTimerSec) => set({ partyTurnTimerSec }),
 
   togglePartyCameraFollow: () => set((s) => ({ partyCameraFollow: !s.partyCameraFollow })),
+
+  setPartyMiniEventsEnabled: (partyMiniEventsEnabled) => set({ partyMiniEventsEnabled }),
+
+  triggerMiniEvent: (kind, roundNumber) => {
+    const s = get();
+    if (s.activeMiniEvent) return;
+    const chosen: 'rebutan_thr' | 'panjat_pinang' =
+      kind ?? (miniEventSeq % 2 === 1 ? 'rebutan_thr' : 'panjat_pinang');
+    sfx.playEventHorn();
+    set({
+      activeMiniEvent: { id: ++miniEventSeq, kind: chosen, reward: 1_000_000 },
+      lastMiniEventRound: roundNumber ?? s.gameState?.roundNumber ?? s.lastMiniEventRound,
+    });
+  },
+
+  completeMiniEvent: (winnerId) => {
+    const s = get();
+    const ev = s.activeMiniEvent;
+    set({ activeMiniEvent: null });
+    if (!ev || !winnerId || !s.gameState) return;
+    const title = ev.kind === 'rebutan_thr' ? 'Juara Rebutan THR' : 'Juara Panjat Pinang';
+    s.dispatchAction({ type: 'AWARD_BONUS_CASH', playerId: winnerId, amount: ev.reward, reason: title });
+    const winner = s.gameState.players.find((p) => p.id === winnerId);
+    if (winner) {
+      triggerCoinBurst(winner.position, 28);
+      triggerConfetti3D(0, 0, 'monopoly');
+      addCameraTrauma(0.45);
+      sfx.playWin();
+      get().pushPlayerBubble(winner.id, '🏆 +Rp 1 jt!', 'banter');
+    }
+  },
+
+  toggleGraphicsQuality: () =>
+    set((s) => {
+      const next: GraphicsQuality = s.graphicsQuality === 'high' ? 'eco' : 'high';
+      try {
+        localStorage.setItem(GRAPHICS_KEY, next);
+      } catch {
+        // ignore
+      }
+      return { graphicsQuality: next };
+    }),
 
   startOfflineMatch: () => {
     const s = get();

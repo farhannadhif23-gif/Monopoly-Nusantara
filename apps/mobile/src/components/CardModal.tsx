@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
-import { getPlayerRotationDeg } from '../utils/partyLayout';
+import { getPlayerRotationDeg, isLocalHumanControlled } from '../utils/partyLayout';
 
 export function CardModal() {
-  const { gameState, playType } = useGameStore();
+  const { gameState, playType, profile, dispatchAction } = useGameStore();
   const [dismissedId, setDismissedId] = useState<string | null>(null);
 
   const card = gameState?.lastCard ?? null;
@@ -16,11 +16,67 @@ export function CardModal() {
     return () => clearTimeout(t);
   }, [key]);
 
+  if (!gameState) return null;
+
+  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
+  const rotateDeg = getPlayerRotationDeg(playType, gameState, currentPlayer?.id);
+
+  // Angklung Skill: Interactive 2-Card Choice Modal
+  if (
+    gameState.phase === 'CHOOSE_CARD' &&
+    gameState.pendingCardChoices &&
+    isLocalHumanControlled(playType, currentPlayer, profile.playerId)
+  ) {
+    const [c1, c2] = gameState.pendingCardChoices;
+    const isDanaUmum = c1.deck === 'dana_umum';
+    return (
+      <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Skill Angklung - Pilih 1 dari 2 Kartu"
+          className={`w-full max-w-md bg-[#132623] border-2 border-amber-400/70 rounded-3xl p-4 space-y-3 shadow-2xl animate-pop-in ${
+            rotateDeg === 180 ? 'rotate-180' : ''
+          }`}
+        >
+          <div className="text-center space-y-0.5">
+            <div className="text-[11px] uppercase tracking-widest font-extrabold text-amber-300">
+              🎋 Skill Angklung — Harmoni Ganda
+            </div>
+            <div className="font-display text-lg font-bold text-white">
+              {currentPlayer.name}, Pilih 1 Kartu {isDanaUmum ? 'Dana Umum' : 'Kesempatan'}!
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {[c1, c2].map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() =>
+                  dispatchAction({ type: 'CHOOSE_CARD', playerId: currentPlayer.id, cardId: option.id })
+                }
+                className={`text-left p-3.5 rounded-2xl border-2 transition hover:scale-[1.02] active:scale-[0.98] cursor-pointer ${
+                  isDanaUmum
+                    ? 'bg-gradient-to-br from-sky-950 to-[#0C1917] border-sky-400/65 hover:border-amber-300 text-sky-50'
+                    : 'bg-gradient-to-br from-amber-950 to-[#1E1006] border-amber-400/65 hover:border-emerald-300 text-amber-50'
+                }`}
+              >
+                <div className="font-display text-base font-bold text-amber-200">{option.title}</div>
+                <div className="text-xs opacity-90 mt-1 leading-relaxed">{option.description}</div>
+                <div className="mt-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+                  Pilih Kartu Ini
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!card || !key || dismissedId === key) return null;
 
   const isDanaUmum = card.deck === 'dana_umum';
-  const activePlayerId = gameState?.players[gameState.currentPlayerIndex]?.id;
-  const rotateDeg = getPlayerRotationDeg(playType, gameState, activePlayerId);
 
   return (
     <div

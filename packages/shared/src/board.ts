@@ -1,4 +1,4 @@
-import type { ColorGroup, TileDef, TokenDef } from './types.js';
+import type { ColorGroup, TileDef, TokenDef, TokenId } from './types.js';
 
 export const STARTING_CASH = 15_000_000;
 export const PASS_START_BONUS = 2_000_000;
@@ -297,6 +297,17 @@ export const TOKEN_DEFS: readonly TokenDef[] = [
   { id: 'angklung', name: 'Angklung', color: '#D97706', accent: '#FEF3C7', description: 'Alat musik bambu Sunda' },
   { id: 'becak', name: 'Becak', color: '#0284C7', accent: '#E0F2FE', description: 'Becak klasik jalanan Nusantara' },
 ] as const;
+
+export const TOKEN_SKILL_DESCRIPTIONS: Record<TokenId, { title: string; desc: string }> = {
+  bajaj: { title: 'Tarikan Kilat', desc: '+Rp 300 rb ekstra setiap melewati MULAI' },
+  komodo: { title: 'Bangun Cepat', desc: 'Diskon 15% bangun rumah pertama di tiap kota' },
+  pinisi: { title: 'Pelaut Ulung', desc: 'Diskon 25% sewa di petak Transportasi' },
+  garuda: { title: 'Sayap Kedua', desc: 'Lempar dadu ulang 1× tiap 6 giliran' },
+  monas: { title: 'Ikon Wisata', desc: 'Bonus +Rp 200 rb saat lawan bayar sewa di propertimu' },
+  wayang: { title: 'Lolos Dalang', desc: 'Bebas denda keluar Penjara 1× per game' },
+  angklung: { title: 'Harmoni Ganda', desc: 'Tarik 2 kartu Dana Umum/Kesempatan lalu pilih 1' },
+  becak: { title: 'Rezeki Parkir', desc: 'Bonus +Rp 500 rb saat mendarat di Parkir Bebas' },
+};
 
 export function isOwnableTile(tile: TileDef): boolean {
   return tile.type === 'property' || tile.type === 'transport' || tile.type === 'utility';

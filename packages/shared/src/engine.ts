@@ -22,6 +22,7 @@ import { ALL_CARDS_BY_ID, DANA_UMUM_CARDS, KESEMPATAN_CARDS } from './cards.js';
 import { nextInt, shuffleArray } from './rng.js';
 import type {
   ActionResult,
+  ActiveWorldEvent,
   CardDef,
   ColorGroup,
   DebtState,
@@ -29,12 +30,78 @@ import type {
   GameAction,
   GameEvent,
   GameState,
+  NusantaraEventId,
   PlayerState,
   PropertyState,
   TurnPhase,
 } from './types.js';
 
 const MAX_TRADE_PROPOSALS_PER_TURN = 3;
+
+const COLOR_GROUP_REGION_LABEL: Record<ColorGroup, string> = {
+  brown: 'Sumatera',
+  light_blue: 'Jawa Barat',
+  magenta: 'Jawa Tengah & DIY',
+  orange: 'Jawa Timur',
+  red: 'Kalimantan & Sulawesi',
+  yellow: 'Nusa Tenggara & Papua',
+  green: 'Bali',
+  dark_blue: 'DKI Jakarta',
+};
+
+const ALL_COLOR_GROUPS: readonly ColorGroup[] = [
+  'brown',
+  'light_blue',
+  'magenta',
+  'orange',
+  'red',
+  'yellow',
+  'green',
+  'dark_blue',
+];
+
+const NUSANTARA_EVENT_POOL: readonly NusantaraEventId[] = [
+  'festival_mudik',
+  'bazar_umkm',
+  'pekan_bebas_pajak',
+  'booming_pariwisata',
+];
+
+function createWorldEvent(id: NusantaraEventId, targetGroup?: ColorGroup): ActiveWorldEvent {
+  switch (id) {
+    case 'festival_mudik':
+      return {
+        id,
+        title: 'Festival Mudik Nusantara',
+        description: 'Sewa Transportasi 2× lipat & pemilik bisa lompat cepat antar petak transportasinya!',
+        remainingRounds: 2,
+      };
+    case 'bazar_umkm':
+      return {
+        id,
+        title: 'Bazar UMKM Nusantara',
+        description: 'Diskon 30% biaya bangun Rumah Joglo & Hotel selama 1 ronde!',
+        remainingRounds: 1,
+      };
+    case 'pekan_bebas_pajak':
+      return {
+        id,
+        title: 'Pekan Bebas Pajak',
+        description: 'Mendarat di Pajak PPh / Pajak Mewah justru mendapat subsidi +Rp 500 rb!',
+        remainingRounds: 1,
+      };
+    case 'booming_pariwisata': {
+      const grp = targetGroup ?? 'green';
+      return {
+        id,
+        title: `Booming Pariwisata ${COLOR_GROUP_REGION_LABEL[grp]}`,
+        description: `Sewa seluruh kota wilayah ${COLOR_GROUP_REGION_LABEL[grp]} naik +50% selama 2 ronde!`,
+        remainingRounds: 2,
+        targetGroup: grp,
+      };
+    }
+  }
+}
 
 function cloneDebt(debt: DebtState): DebtState {
   return {
@@ -66,9 +133,43 @@ function cloneState(state: GameState): GameState {
     debt: state.debt ? cloneDebt(state.debt) : null,
     danaUmumDeck: [...state.danaUmumDeck],
     kesempatanDeck: [...state.kesempatanDeck],
+    pendingCardChoices: state.pendingCardChoices
+      ? [{ ...state.pendingCardChoices[0] }, { ...state.pendingCardChoices[1] }]
+      : null,
+    activeEvent: state.activeEvent ? { ...state.activeEvent } : null,
     rankings: state.rankings.map((r) => ({ ...r })),
     logs: [...state.logs],
   };
+}
+
+export function getEffectiveHouseCost(state: GameState, playerId: string, tileIndex: number): number {
+  const tile = BOARD_TILES[tileIndex];
+  const base = tile?.houseCost ?? 0;
+  if (base <= 0) return 0;
+
+  let cost = base;
+  if (state.activeEvent?.id === 'bazar_umkm') {
+    cost = Math.round((cost * 0.7) / 10_000) * 10_000;
+  }
+  const player = state.players.find((p) => p.id === playerId);
+  const prop = state.properties[tileIndex];
+  if (state.houseRules.tokenSkills && player?.token === 'komodo' && prop && prop.houses === 0) {
+    cost = Math.round((cost * 0.85) / 10_000) * 10_000;
+  }
+  return cost;
+}
+
+export function canUseGarudaReroll(state: GameState, playerId: string): boolean {
+  if (!state.houseRules.tokenSkills) return false;
+  const player = state.players[state.currentPlayerIndex];
+  if (!player || player.id !== playerId || player.token !== 'garuda' || player.inJail || player.bankrupt) {
+    return false;
+  }
+  if (state.phase !== 'TURN_END' && state.phase !== 'AWAITING_BUY_DECISION') return false;
+  if (player.lastGarudaRerollTurn !== undefined && state.turnNumber - player.lastGarudaRerollTurn < 6) {
+    return false;
+  }
+  return true;
 }
 
 function addLog(state: GameState, msg: string): void {
@@ -113,6 +214,7 @@ export function getEffectiveRent(
   tileIndex: number,
   diceTotal: number,
   overrides?: { transportMultiplier?: number; utilityDiceMultiplier?: number },
+  payer?: PlayerState,
 ): number {
   const tile = BOARD_TILES[tileIndex];
   const prop = state.properties[tileIndex];
@@ -123,10 +225,17 @@ export function getEffectiveRent(
   if (state.houseRules.noRentInJail && owner.inJail) return 0;
 
   if (tile.type === 'property' && tile.rents && tile.group) {
-    if (prop.houses === 5) return tile.rents[5];
-    if (prop.houses > 0) return tile.rents[prop.houses];
-    const hasMonopoly = ownsFullColorGroup(state, owner.id, tile.group);
-    return hasMonopoly ? tile.rents[0] * 2 : tile.rents[0];
+    let rent = 0;
+    if (prop.houses === 5) rent = tile.rents[5];
+    else if (prop.houses > 0) rent = tile.rents[prop.houses];
+    else {
+      const hasMonopoly = ownsFullColorGroup(state, owner.id, tile.group);
+      rent = hasMonopoly ? tile.rents[0] * 2 : tile.rents[0];
+    }
+    if (state.activeEvent?.id === 'booming_pariwisata' && state.activeEvent.targetGroup === tile.group) {
+      rent = Math.round(rent * 1.5);
+    }
+    return rent;
   }
 
   if (tile.type === 'transport') {
@@ -134,7 +243,12 @@ export function getEffectiveRent(
       (idx) => state.properties[idx]?.ownerId === owner.id && !state.properties[idx]?.mortgaged,
     ).length;
     const base = 250_000 * Math.pow(2, Math.max(0, ownedTransports - 1));
-    return base * (overrides?.transportMultiplier ?? 1);
+    const mudikMult = state.activeEvent?.id === 'festival_mudik' ? 2 : 1;
+    let total = base * (overrides?.transportMultiplier ?? 1) * mudikMult;
+    if (state.houseRules.tokenSkills && payer?.token === 'pinisi') {
+      total = Math.round(total * 0.75);
+    }
+    return total;
   }
 
   if (tile.type === 'utility') {
@@ -227,7 +341,8 @@ export function canBuildHouse(
     if (state.bankHouses <= 0) return { ok: false, reason: 'Stok Rumah di Bank habis.' };
   }
 
-  if (player.cash < tile.houseCost) {
+  const effectiveCost = getEffectiveHouseCost(state, playerId, tileIndex);
+  if (player.cash < effectiveCost) {
     return { ok: false, reason: 'Saldo tidak cukup untuk membangun.' };
   }
   return { ok: true };
@@ -550,13 +665,23 @@ function resolveLanding(
       return;
     }
     case 'free_parking': {
+      let gotSomething = false;
       if (state.houseRules.freeParkingPot && state.freeParkingPot > 0) {
         const pot = state.freeParkingPot;
         state.freeParkingPot = 0;
         player.cash += pot;
         events.push({ type: 'CASH_CHANGED', playerId: player.id, delta: pot, reason: 'Dana Parkir Bebas' });
         addLog(state, `${player.name} memborong Dana Parkir Bebas sebesar ${formatRupiah(pot)}!`);
-      } else {
+        gotSomething = true;
+      }
+      if (state.houseRules.tokenSkills && player.token === 'becak') {
+        const becakBonus = 500_000;
+        player.cash += becakBonus;
+        events.push({ type: 'CASH_CHANGED', playerId: player.id, delta: becakBonus, reason: 'Skill Becak (Parkir Bebas)' });
+        addLog(state, `🚲 Skill Becak: ${player.name} mendapat bonus ${formatRupiah(becakBonus)} di Parkir Bebas!`);
+        gotSomething = true;
+      }
+      if (!gotSomething) {
         addLog(state, `${player.name} beristirahat di Parkir Bebas.`);
       }
       finishActionToNextPhase(state);
@@ -567,6 +692,14 @@ function resolveLanding(
       return;
     }
     case 'tax': {
+      if (state.activeEvent?.id === 'pekan_bebas_pajak') {
+        const subsidy = 500_000;
+        player.cash += subsidy;
+        events.push({ type: 'CASH_CHANGED', playerId: player.id, delta: subsidy, reason: 'Subsidi Pekan Bebas Pajak' });
+        addLog(state, `🎉 Pekan Bebas Pajak: ${player.name} justru menerima subsidi ${formatRupiah(subsidy)}!`);
+        finishActionToNextPhase(state);
+        return;
+      }
       const tax = tile.taxAmount ?? 1_000_000;
       addLog(state, `${player.name} membayar ${tile.name} sebesar ${formatRupiah(tax)}.`);
       const paid = chargePlayer(state, events, player.id, null, tax, tile.name, nextAfter, true);
@@ -587,7 +720,7 @@ function resolveLanding(
         finishActionToNextPhase(state);
         return;
       }
-      const rent = getEffectiveRent(state, tile.index, diceTotal, overrides);
+      const rent = getEffectiveRent(state, tile.index, diceTotal, overrides, player);
       const owner = state.players.find((p) => p.id === prop.ownerId)!;
       if (rent > 0) {
         const rentDetail = describeRentDetail(state, tile.index, diceTotal, overrides);
@@ -608,6 +741,12 @@ function resolveLanding(
             amount: rent,
             detail: rentDetail,
           });
+          if (state.houseRules.tokenSkills && owner.token === 'monas' && !owner.bankrupt) {
+            const monasBonus = 200_000;
+            owner.cash += monasBonus;
+            events.push({ type: 'CASH_CHANGED', playerId: owner.id, delta: monasBonus, reason: 'Skill Monas (Bonus Sewa)' });
+            addLog(state, `🗼 Skill Monas: ${owner.name} menerima bonus wisata ${formatRupiah(monasBonus)}!`);
+          }
           finishActionToNextPhase(state);
         }
       } else {
@@ -640,6 +779,18 @@ function resolveLanding(
     case 'dana_umum':
     case 'kesempatan': {
       const deck = tile.type === 'dana_umum' ? state.danaUmumDeck : state.kesempatanDeck;
+      // Angklung Skill: draw 2 cards and let player choose 1
+      if (state.houseRules.tokenSkills && player.token === 'angklung' && deck.length >= 2) {
+        const id1 = deck.shift()!;
+        const id2 = deck.shift()!;
+        const c1 = ALL_CARDS_BY_ID[id1];
+        const c2 = ALL_CARDS_BY_ID[id2];
+        state.pendingCardChoices = [c1, c2];
+        state.pendingCardDiceTotal = diceTotal;
+        state.phase = 'CHOOSE_CARD';
+        addLog(state, `🎋 Skill Angklung: ${player.name} menarik 2 kartu ${tile.name} — pilih 1!`);
+        return;
+      }
       const cardId = deck.shift();
       if (!cardId) {
         finishActionToNextPhase(state);
@@ -676,10 +827,22 @@ function movePlayerTo(
 
   if (passedStart) {
     const exactStart = targetIndex === 0 && state.houseRules.doubleStartBonus;
-    const bonus = exactStart ? PASS_START_BONUS * 2 : PASS_START_BONUS;
+    const baseBonus = exactStart ? PASS_START_BONUS * 2 : PASS_START_BONUS;
+    const bajajExtra = state.houseRules.tokenSkills && player.token === 'bajaj' ? 300_000 : 0;
+    const bonus = baseBonus + bajajExtra;
     player.cash += bonus;
-    events.push({ type: 'CASH_CHANGED', playerId: player.id, delta: bonus, reason: 'Melewati MULAI' });
-    addLog(state, `${player.name} menerima ${formatRupiah(bonus)} dari MULAI!`);
+    events.push({
+      type: 'CASH_CHANGED',
+      playerId: player.id,
+      delta: bonus,
+      reason: bajajExtra > 0 ? 'Melewati MULAI + Skill Bajaj' : 'Melewati MULAI',
+    });
+    addLog(
+      state,
+      bajajExtra > 0
+        ? `🛺 ${player.name} menerima ${formatRupiah(bonus)} dari MULAI (+Rp 300 rb Skill Bajaj)!`
+        : `${player.name} menerima ${formatRupiah(bonus)} dari MULAI!`,
+    );
   }
 
   resolveLanding(state, events, player, diceTotal, overrides);
@@ -862,6 +1025,29 @@ function advanceTurn(state: GameState, events: GameEvent[]): void {
       finalizeGameByNetWorth(state, events, `${state.maxRounds} ronde Express Party selesai`);
       return;
     }
+    // Tick & spawn Dynamic Nusantara World Events every 3 rounds
+    if (state.activeEvent) {
+      state.activeEvent.remainingRounds -= 1;
+      if (state.activeEvent.remainingRounds <= 0) {
+        addLog(state, `Event "${state.activeEvent.title}" telah berakhir.`);
+        state.activeEvent = null;
+      }
+    }
+    if (state.houseRules.nusantaraEvents && !state.activeEvent && state.roundNumber >= 3 && state.roundNumber % 3 === 0) {
+      const rEv = nextInt(state.rngSeed, 0, NUSANTARA_EVENT_POOL.length - 1);
+      state.rngSeed = rEv.nextSeed;
+      const evId = NUSANTARA_EVENT_POOL[rEv.value];
+      let targetGroup: ColorGroup | undefined;
+      if (evId === 'booming_pariwisata') {
+        const rGrp = nextInt(state.rngSeed, 0, ALL_COLOR_GROUPS.length - 1);
+        state.rngSeed = rGrp.nextSeed;
+        targetGroup = ALL_COLOR_GROUPS[rGrp.value];
+      }
+      const worldEv = createWorldEvent(evId, targetGroup);
+      state.activeEvent = worldEv;
+      events.push({ type: 'WORLD_EVENT_STARTED', event: { ...worldEv } });
+      addLog(state, `📣 EVENT NUSANTARA: ${worldEv.title} — ${worldEv.description}`);
+    }
   }
   state.currentPlayerIndex = nextIdx;
   state.turnNumber += 1;
@@ -869,6 +1055,8 @@ function advanceTurn(state: GameState, events: GameEvent[]): void {
   state.hasRolledThisTurn = false;
   state.extraRollPending = false;
   state.pendingTileIndex = null;
+  state.pendingCardChoices = null;
+  state.usedMudikTravelThisTurn = false;
   state.lastCard = null;
   state.tradeProposalsThisTurn = 0;
   state.players[nextIdx].consecutiveDoubles = 0;
@@ -1102,16 +1290,28 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       if (!currentPlayer.inJail) {
         return { state: prevState, events: [], error: 'Pemain tidak sedang di penjara.' };
       }
-      if (currentPlayer.cash < JAIL_FINE) {
+      const isFreeWayang = Boolean(
+        state.houseRules.tokenSkills && currentPlayer.token === 'wayang' && !currentPlayer.usedWayangEscape,
+      );
+      if (!isFreeWayang && currentPlayer.cash < JAIL_FINE) {
         return { state: prevState, events: [], error: 'Saldo tidak cukup untuk membayar denda penjara.' };
       }
-      currentPlayer.cash -= JAIL_FINE;
-      if (state.houseRules.freeParkingPot) state.freeParkingPot += JAIL_FINE;
+      if (isFreeWayang) {
+        currentPlayer.usedWayangEscape = true;
+      } else {
+        currentPlayer.cash -= JAIL_FINE;
+        if (state.houseRules.freeParkingPot) state.freeParkingPot += JAIL_FINE;
+        events.push({ type: 'CASH_CHANGED', playerId: currentPlayer.id, delta: -JAIL_FINE, reason: 'Denda Penjara' });
+      }
       currentPlayer.inJail = false;
       currentPlayer.jailTurns = 0;
-      events.push({ type: 'CASH_CHANGED', playerId: currentPlayer.id, delta: -JAIL_FINE, reason: 'Denda Penjara' });
-      events.push({ type: 'LEFT_JAIL', playerId: currentPlayer.id, method: 'fine' });
-      addLog(state, `${currentPlayer.name} membayar ${formatRupiah(JAIL_FINE)} untuk keluar Penjara.`);
+      events.push({ type: 'LEFT_JAIL', playerId: currentPlayer.id, method: isFreeWayang ? 'card' : 'fine' });
+      addLog(
+        state,
+        isFreeWayang
+          ? `🎭 Skill Wayang: ${currentPlayer.name} lolos dari Penjara GRATIS (1× per game)!`
+          : `${currentPlayer.name} membayar ${formatRupiah(JAIL_FINE)} untuk keluar Penjara.`,
+      );
       return { state, events };
     }
 
@@ -1266,8 +1466,9 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       const player = state.players.find((p) => p.id === action.playerId)!;
       const housesPerHotel = getHousesPerHotel(state);
       const isHotelUpgrade = prop.houses === housesPerHotel;
+      const buildCost = getEffectiveHouseCost(state, player.id, tile.index);
 
-      player.cash -= tile.houseCost!;
+      player.cash -= buildCost;
       if (isHotelUpgrade) {
         prop.houses = 5;
         state.bankHotels -= 1;
@@ -1281,7 +1482,7 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       events.push({
         type: 'CASH_CHANGED',
         playerId: player.id,
-        delta: -tile.houseCost!,
+        delta: -buildCost,
         reason: isHotelUpgrade ? `Bangun Hotel di ${tile.name}` : `Bangun Rumah di ${tile.name}`,
       });
       addLog(
@@ -1676,6 +1877,94 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
     case 'FINISH_BY_NET_WORTH': {
       if (state.phase === 'GAME_OVER') return { state: prevState, events: [] };
       finalizeGameByNetWorth(state, events, action.reason ?? 'Waktu Express Party selesai');
+      return { state, events };
+    }
+
+    case 'CHOOSE_CARD': {
+      if (state.phase !== 'CHOOSE_CARD' || currentPlayer.id !== action.playerId || !state.pendingCardChoices) {
+        return { state: prevState, events: [], error: 'Tidak ada pilihan kartu yang tertunda.' };
+      }
+      const [c1, c2] = state.pendingCardChoices;
+      const chosen = c1.id === action.cardId ? c1 : c2.id === action.cardId ? c2 : null;
+      if (!chosen) return { state: prevState, events: [], error: 'Kartu pilihan tidak valid.' };
+      const discarded = chosen.id === c1.id ? c2 : c1;
+
+      const deck = chosen.deck === 'dana_umum' ? state.danaUmumDeck : state.kesempatanDeck;
+      deck.push(discarded.id);
+      if (chosen.effect.type !== 'FREE_JAIL') {
+        deck.push(chosen.id);
+      }
+
+      const diceTotal = state.pendingCardDiceTotal ?? 7;
+      state.pendingCardChoices = null;
+      state.pendingCardDiceTotal = undefined;
+      state.lastCard = chosen;
+      events.push({ type: 'CARD_DRAWN', playerId: currentPlayer.id, card: chosen });
+      addLog(state, `🎋 ${currentPlayer.name} memilih kartu "${chosen.title}".`);
+      applyCardEffect(state, events, currentPlayer, chosen, diceTotal);
+      return { state, events };
+    }
+
+    case 'GARUDA_REROLL': {
+      if (!canUseGarudaReroll(state, action.playerId)) {
+        return { state: prevState, events: [], error: 'Skill Garuda belum siap digunakan.' };
+      }
+      currentPlayer.lastGarudaRerollTurn = state.turnNumber;
+      state.pendingTileIndex = null;
+      state.phase = 'WAITING_ROLL';
+      state.hasRolledThisTurn = false;
+      state.extraRollPending = false;
+      addLog(state, `🦅 Skill Garuda: ${currentPlayer.name} mengaktifkan Sayap Kedua untuk lempar dadu ulang!`);
+      return applyAction(state, {
+        type: 'ROLL_DICE',
+        playerId: currentPlayer.id,
+        forcedDice: action.forcedDice,
+        now: action.now,
+      });
+    }
+
+    case 'FAST_TRAVEL_TRANSPORT': {
+      if (
+        state.activeEvent?.id !== 'festival_mudik' ||
+        state.usedMudikTravelThisTurn ||
+        currentPlayer.id !== action.playerId ||
+        (state.phase !== 'WAITING_ROLL' && state.phase !== 'TURN_END')
+      ) {
+        return { state: prevState, events: [], error: 'Lompat cepat Mudik tidak tersedia sekarang.' };
+      }
+      if (
+        !TRANSPORT_TILES.includes(currentPlayer.position as (typeof TRANSPORT_TILES)[number]) ||
+        !TRANSPORT_TILES.includes(action.targetTileIndex as (typeof TRANSPORT_TILES)[number]) ||
+        action.targetTileIndex === currentPlayer.position
+      ) {
+        return { state: prevState, events: [], error: 'Harus berada di petak Transportasi milikmu dan pilih tujuan lain.' };
+      }
+      if (
+        state.properties[currentPlayer.position]?.ownerId !== currentPlayer.id ||
+        state.properties[action.targetTileIndex]?.ownerId !== currentPlayer.id
+      ) {
+        return { state: prevState, events: [], error: 'Kedua petak Transportasi harus milikmu sendiri.' };
+      }
+      const from = currentPlayer.position;
+      currentPlayer.position = action.targetTileIndex;
+      state.usedMudikTravelThisTurn = true;
+      events.push({ type: 'PLAYER_MOVED', playerId: currentPlayer.id, from, to: action.targetTileIndex, passedStart: false });
+      addLog(
+        state,
+        `🚆 Festival Mudik: ${currentPlayer.name} melesat cepat ke ${BOARD_TILES[action.targetTileIndex].name}!`,
+      );
+      return { state, events };
+    }
+
+    case 'AWARD_BONUS_CASH': {
+      const winner = state.players.find((p) => p.id === action.playerId);
+      if (!winner || winner.bankrupt || !Number.isSafeInteger(action.amount) || action.amount <= 0) {
+        return { state: prevState, events: [], error: 'Hadiah bonus tidak valid.' };
+      }
+      const capped = Math.min(action.amount, 5_000_000);
+      winner.cash += capped;
+      events.push({ type: 'CASH_CHANGED', playerId: winner.id, delta: capped, reason: action.reason });
+      addLog(state, `🎊 ${winner.name} memenangkan ${action.reason} (+${formatRupiah(capped)})!`);
       return { state, events };
     }
   }

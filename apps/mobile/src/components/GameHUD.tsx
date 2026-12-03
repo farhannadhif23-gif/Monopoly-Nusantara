@@ -5,7 +5,9 @@ import {
   COLOR_GROUP_TILES,
   JAIL_FINE,
   TOKEN_DEFS,
+  TRANSPORT_TILES,
   calculateNetWorth,
+  canUseGarudaReroll,
   formatRupiah,
   ownsFullColorGroup,
   type ColorGroup,
@@ -79,6 +81,8 @@ export function GameHUD() {
     setBgmVolume,
     aiSpeed,
     toggleAiSpeed,
+    graphicsQuality,
+    toggleGraphicsQuality,
     playerBubbles,
     sendPlayerEmote,
     dispatchAction,
@@ -173,6 +177,22 @@ export function GameHUD() {
   const currentTile = BOARD_TILES[currentPlayer.position];
   const canManageOrTrade =
     !isBusy && isMyTurn && (gameState.phase === 'WAITING_ROLL' || gameState.phase === 'TURN_END');
+  const canGaruda = !isBusy && isMyTurn && canUseGarudaReroll(gameState, currentPlayer.id);
+  const canWayangFreeJail = Boolean(
+    gameState.houseRules.tokenSkills && currentPlayer.token === 'wayang' && !currentPlayer.usedWayangEscape,
+  );
+  const mudikTargets =
+    !isBusy &&
+    isMyTurn &&
+    gameState.activeEvent?.id === 'festival_mudik' &&
+    !gameState.usedMudikTravelThisTurn &&
+    (gameState.phase === 'WAITING_ROLL' || gameState.phase === 'TURN_END') &&
+    TRANSPORT_TILES.includes(currentPlayer.position as (typeof TRANSPORT_TILES)[number]) &&
+    gameState.properties[currentPlayer.position]?.ownerId === currentPlayer.id
+      ? TRANSPORT_TILES.filter(
+          (idx) => idx !== currentPlayer.position && gameState.properties[idx]?.ownerId === currentPlayer.id,
+        )
+      : [];
 
   const cycleCamera = () => {
     const order: Array<typeof cameraMode> = ['cinematic', 'overview', 'follow', 'action'];
@@ -495,6 +515,14 @@ export function GameHUD() {
                 <X className="w-3 h-3 text-slate-300" />
               </button>
             )}
+            {gameState.activeEvent && (
+              <div
+                title={gameState.activeEvent.description}
+                className="pointer-events-auto px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/55 text-amber-200 text-[11px] font-bold animate-pop-in"
+              >
+                📣 {gameState.activeEvent.title} ({gameState.activeEvent.remainingRounds}R)
+              </div>
+            )}
             {gameState.houseRules.freeParkingPot && gameState.freeParkingPot > 0 && (
               <div className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold">
                 🅿️ Pot: {formatRupiah(gameState.freeParkingPot, true)}
@@ -763,6 +791,20 @@ export function GameHUD() {
               </button>
             </div>
 
+            {/* Graphics Quality Preset (High vs Battery Saver) */}
+            <button
+              type="button"
+              onClick={toggleGraphicsQuality}
+              className={`w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-between ${
+                graphicsQuality === 'eco'
+                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                  : 'bg-[#0C1917] border-white/15 text-slate-200'
+              }`}
+            >
+              <span>Kualitas Grafis 3D</span>
+              <span>{graphicsQuality === 'eco' ? '🔋 Hemat Baterai' : '✨ Tinggi'}</span>
+            </button>
+
             {/* Nusantara Jukebox Track Selector */}
             <div className="pt-2 border-t border-white/10 space-y-1.5">
               <div className="text-[11px] font-bold text-amber-300 uppercase tracking-wider">
@@ -948,17 +990,44 @@ export function GameHUD() {
                   Pakai Kartu Bebas
                 </button>
               )}
-              {currentPlayer.cash >= JAIL_FINE && (
+              {(canWayangFreeJail || currentPlayer.cash >= JAIL_FINE) && (
                 <button
                   type="button"
                   disabled={isBusy}
                   onClick={() => dispatchAction({ type: 'PAY_JAIL_FINE', playerId: currentPlayer.id })}
                   className="px-3.5 py-3 rounded-2xl bg-orange-500 hover:bg-orange-400 disabled:opacity-50 text-slate-950 font-bold text-xs shadow-lg"
                 >
-                  Bayar {formatRupiah(JAIL_FINE, true)}
+                  {canWayangFreeJail ? '🎭 Bebas GRATIS (Wayang)' : `Bayar ${formatRupiah(JAIL_FINE, true)}`}
                 </button>
               )}
             </>
+          )}
+
+          {mudikTargets.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                dispatchAction({
+                  type: 'FAST_TRAVEL_TRANSPORT',
+                  playerId: currentPlayer.id,
+                  targetTileIndex: mudikTargets[0],
+                })
+              }
+              title={`Lompat cepat Mudik ke ${BOARD_TILES[mudikTargets[0]].name}`}
+              className="px-3.5 py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs shadow-lg"
+            >
+              🚆 Lompat → {BOARD_TILES[mudikTargets[0]].name.split(' ')[0]}
+            </button>
+          )}
+
+          {canGaruda && (
+            <button
+              type="button"
+              onClick={() => dispatchAction({ type: 'GARUDA_REROLL', playerId: currentPlayer.id })}
+              className="px-3.5 py-3 rounded-2xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-bold text-xs shadow-lg"
+            >
+              🦅 Lempar Ulang
+            </button>
           )}
 
           {isMyTurn && gameState.phase === 'WAITING_ROLL' && (

@@ -4,7 +4,7 @@ import { Sparkles } from '@react-three/drei';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { GameState } from '@monopoli/shared';
-import type { TimeOfDay } from '../store/gameStore';
+import type { GraphicsQuality, TimeOfDay } from '../store/gameStore';
 import { Board3D } from './Board3D';
 import { NusantaraDiorama } from './NusantaraDiorama';
 import { Tokens3D } from './Tokens3D';
@@ -23,6 +23,7 @@ interface GameSceneProps {
   speedMultiplier: number;
   inspectedTile: number | null;
   highlightedOwnerId: string | null;
+  graphicsQuality?: GraphicsQuality;
   onTileClick: (tileIndex: number) => void;
   onTokenMoveComplete: () => void;
   onFastForward?: () => void;
@@ -131,17 +132,20 @@ export function GameScene({
   speedMultiplier,
   inspectedTile,
   highlightedOwnerId,
+  graphicsQuality = 'high',
   onTileClick,
   onTokenMoveComplete,
   onFastForward,
 }: GameSceneProps) {
   const atmo = ATMOSPHERE[timeOfDay];
+  const isEco = graphicsQuality === 'eco';
+  const shadowMapSize = isEco ? 1024 : 2048;
 
   return (
     <div className="w-full h-full touch-none">
       <Canvas
         shadows
-        dpr={[1, 2]}
+        dpr={isEco ? [1, 1.25] : [1, 2]}
         camera={{ position: [0, 14.5, 13], fov: 44, near: 0.1, far: 100 }}
         onPointerMissed={() => {
           if (isAnimatingMove) onFastForward?.();
@@ -164,8 +168,8 @@ export function GameScene({
           intensity={atmo.sunIntensity}
           color={atmo.sunColor}
           castShadow
-          shadow-mapSize-width={2048}
-          shadow-mapSize-height={2048}
+          shadow-mapSize-width={shadowMapSize}
+          shadow-mapSize-height={shadowMapSize}
           shadow-bias={-0.0004}
           shadow-normalBias={0.02}
           shadow-camera-near={2}
@@ -193,7 +197,7 @@ export function GameScene({
 
         {/* Ambient Nusantara Golden Motes / Fireflies */}
         <Sparkles
-          count={timeOfDay === 'day' ? 28 : 56}
+          count={isEco ? (timeOfDay === 'day' ? 10 : 20) : timeOfDay === 'day' ? 28 : 56}
           scale={[18, 5, 18]}
           position={[0, 2.2, 0]}
           size={timeOfDay === 'day' ? 2.2 : 3.4}

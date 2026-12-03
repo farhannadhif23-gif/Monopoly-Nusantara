@@ -5,6 +5,7 @@ import {
   canBuildHouse,
   canSellHouse,
   formatRupiah,
+  getEffectiveHouseCost,
   getUnmortgageCost,
   ownsFullColorGroup,
 } from '@monopoli/shared';
@@ -98,7 +99,7 @@ export function ManagePropertiesModal() {
                         {tile.houseCost && (
                           <span>
                             {prop.houses === 5 ? '🏨 Hotel' : `🏠 ${prop.houses} Rumah`} • Bangun{' '}
-                            {formatRupiah(tile.houseCost, true)}
+                            {formatRupiah(getEffectiveHouseCost(gameState, currentPlayer.id, prop.tileIndex), true)}
                           </span>
                         )}
                         {!tile.houseCost && <span>{tile.region}</span>}

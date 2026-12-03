@@ -33,6 +33,8 @@ interface PublicRoomSummary {
 }
 
 const HOUSE_RULE_LABELS: Array<{ key: keyof HouseRules; label: string; desc: string }> = [
+  { key: 'nusantaraEvents', label: 'Event Dinamis Nusantara', desc: 'Mudik, Bazar UMKM, Bebas Pajak & Booming Wisata tiap 3 ronde' },
+  { key: 'tokenSkills', label: 'Skill Bidak Nusantara', desc: 'Setiap bidak punya kekuatan pasif/aktif unik' },
   { key: 'freeParkingPot', label: 'Dana Parkir Bebas', desc: 'Pajak & denda terkumpul di Parkir Bebas' },
   { key: 'doubleStartBonus', label: 'Bonus MULAI Ganda', desc: 'Tepat di MULAI terima Rp 4 jt' },
   { key: 'noAuction', label: 'Tanpa Lelang', desc: 'Lewati lelang jika menolak beli properti' },
@@ -54,10 +56,12 @@ export function LobbyScreen() {
     partySlotCount,
     partySlots,
     partyTurnTimerSec,
+    partyMiniEventsEnabled,
     setOfflineConfig,
     setPartySlotCount,
     updatePartySlot,
     setPartyTurnTimerSec,
+    setPartyMiniEventsEnabled,
     startOfflineMatch,
     createPrivateRoom,
     joinRoomByCode,
@@ -512,27 +516,51 @@ export function LobbyScreen() {
               })}
             </div>
 
-            {/* Optional Turn Timer for Party Mode */}
-            <div className="flex items-center justify-between pt-2 border-t border-white/10">
-              <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-amber-300" /> Timer Giliran Mabar
-              </span>
-              <div className="flex gap-1.5">
-                {([0, 25, 40] as const).map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => setPartyTurnTimerSec(sec)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
-                      partyTurnTimerSec === sec
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-[#0C1917] border border-white/10 text-slate-300'
-                    }`}
-                  >
-                    {sec === 0 ? 'Off' : `${sec}d`}
-                  </button>
-                ))}
+            {/* Optional Turn Timer + Mini-Event Rebutan Toggle for Party Mode */}
+            <div className="space-y-2.5 pt-2 border-t border-white/10">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-amber-300" /> Timer Giliran Mabar
+                </span>
+                <div className="flex gap-1.5">
+                  {([0, 25, 40] as const).map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setPartyTurnTimerSec(sec)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                        partyTurnTimerSec === sec
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-[#0C1917] border border-white/10 text-slate-300'
+                      }`}
+                    >
+                      {sec === 0 ? 'Off' : `${sec}d`}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setPartyMiniEventsEnabled(!partyMiniEventsEnabled)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition ${
+                  partyMiniEventsEnabled
+                    ? 'bg-amber-400/15 border-amber-400/50 text-amber-100'
+                    : 'bg-[#0C1917]/65 border-white/10 text-slate-300'
+                }`}
+              >
+                <div>
+                  <div className="text-xs font-bold">🧧 Mini-Event Rebutan 4-Sudut (THR &amp; Panjat Pinang)</div>
+                  <div className="text-[11px] text-emerald-100/70">
+                    Adu cepat multi-touch tiap 4 ronde untuk hadiah +Rp 1 jt
+                  </div>
+                </div>
+                <span
+                  className={`w-4 h-4 rounded-full shrink-0 ${
+                    partyMiniEventsEnabled ? 'bg-amber-400' : 'bg-slate-600'
+                  }`}
+                />
+              </button>
             </div>
           </div>
         )}

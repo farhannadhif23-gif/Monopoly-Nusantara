@@ -7,7 +7,32 @@ import {
   getUnmortgageCost,
 } from './board.js';
 import { canBuildHouse, ownsFullColorGroup } from './engine.js';
-import type { AIDifficulty, GameAction, GameState, TradeOffer } from './types.js';
+import type { AIDifficulty, CardDef, GameAction, GameState, TradeOffer } from './types.js';
+
+function scoreCardForAI(card: CardDef): number {
+  switch (card.effect.type) {
+    case 'GAIN_CASH':
+      return card.effect.amount;
+    case 'COLLECT_FROM_ALL':
+      return card.effect.amount * 2;
+    case 'FREE_JAIL':
+      return 700_000;
+    case 'MOVE_TO':
+      return card.effect.collectStart ? 450_000 : 150_000;
+    case 'MOVE_RELATIVE':
+      return card.effect.steps > 0 ? 100_000 : -150_000;
+    case 'PAY_CASH':
+      return -card.effect.amount;
+    case 'PAY_ALL_PLAYERS':
+      return -card.effect.amount * 2;
+    case 'REPAIRS':
+      return -350_000;
+    case 'GO_TO_JAIL':
+      return -900_000;
+    default:
+      return 0;
+  }
+}
 
 function getDifficultyParams(diff: AIDifficulty) {
   switch (diff) {
@@ -165,6 +190,13 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
 
   // Remaining phases belong to current player only
   if (current.id !== playerId) return null;
+
+  // 3b. Angklung skill: choose better card from 2 drawn options
+  if (state.phase === 'CHOOSE_CARD' && state.pendingCardChoices) {
+    const [c1, c2] = state.pendingCardChoices;
+    const chosen = scoreCardForAI(c1) >= scoreCardForAI(c2) ? c1 : c2;
+    return { type: 'CHOOSE_CARD', playerId, cardId: chosen.id };
+  }
 
   if (state.phase === 'WAITING_ROLL') {
     if (player.inJail) {

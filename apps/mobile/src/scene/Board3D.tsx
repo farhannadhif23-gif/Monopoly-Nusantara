@@ -1128,6 +1128,9 @@ export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, o
         const isPending = state.pendingTileIndex === idx || state.auction?.tileIndex === idx;
         const isOwnerHighlighted = Boolean(highlightedOwnerId && owner?.id === highlightedOwnerId);
         const isDimmedByFilter = Boolean(highlightedOwnerId && !isOwnerHighlighted);
+        const isTourismBoom = Boolean(
+          state.activeEvent?.id === 'booming_pariwisata' && tile.group && state.activeEvent.targetGroup === tile.group,
+        );
         const isHighlighted = isPending || inspectedTile === idx || activePlayerTile === idx || isOwnerHighlighted;
         const ownerBadgeTex = owner ? ownerBadgeTextures.get(owner.id) : undefined;
         const tileTint = prop?.mortgaged
@@ -1167,15 +1170,25 @@ export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, o
                           ? '#94A3B8'
                           : '#FFFFFF'
                 }
-                emissive={isOwnerHighlighted && owner ? owner.color : isHighlighted ? '#F59E0B' : '#000000'}
+                emissive={
+                  isOwnerHighlighted && owner
+                    ? owner.color
+                    : isTourismBoom
+                      ? '#FACC15'
+                      : isHighlighted
+                        ? '#F59E0B'
+                        : '#000000'
+                }
                 emissiveIntensity={
                   isOwnerHighlighted
                     ? 0.55
                     : isPending || inspectedTile === idx
                       ? 0.35
-                      : activePlayerTile === idx
-                        ? 0.16
-                        : 0
+                      : isTourismBoom
+                        ? 0.3
+                        : activePlayerTile === idx
+                          ? 0.16
+                          : 0
                 }
                 roughness={0.55}
               />
