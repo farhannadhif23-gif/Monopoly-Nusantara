@@ -397,4 +397,121 @@ describe('Authoritative Multiplayer RoomManager', () => {
     expect(timeoutTicks.length).toBeGreaterThan(0);
     expect(mgr.getRoomState(room.code)!.gameState!.hasRolledThisTurn).toBe(true);
   });
+
+  it('sanitizes Phase 3 client actions (CHOOSE_CARD, GARUDA_REROLL, FAST_TRAVEL_TRANSPORT) and rejects server-only actions', () => {
+    // CHOOSE_CARD valid & invalid
+    const chooseOk = sanitizeClientAction({ type: 'CHOOSE_CARD', playerId: 'u1', cardId: ' du_1 ' }, 'u1');
+    expect(chooseOk.error).toBeUndefined();
+    expect(chooseOk.action).toEqual({ type: 'CHOOSE_CARD', playerId: 'u1', cardId: 'du_1' });
+
+    const chooseBad = sanitizeClientAction({ type: 'CHOOSE_CARD', playerId: 'u1', cardId: '   ' }, 'u1');
+    expect(chooseBad.error).toBeDefined();
+
+    // GARUDA_REROLL strips forcedDice & now
+    const garudaOk = sanitizeClientAction(
+      { type: 'GARUDA_REROLL', playerId: 'u1', forcedDice: [6, 6], now: 999999 },
+      'u1',
+    );
+    expect(garudaOk.error).toBeUndefined();
+    expect(garudaOk.action).toEqual({ type: 'GARUDA_REROLL', playerId: 'u1' });
+
+    // FAST_TRAVEL_TRANSPORT valid & invalid
+    const travelOk = sanitizeClientAction({ type: 'FAST_TRAVEL_TRANSPORT', playerId: 'u1', targetTileIndex: 15 }, 'u1');
+    expect(travelOk.error).toBeUndefined();
+    expect(travelOk.action).toEqual({ type: 'FAST_TRAVEL_TRANSPORT', playerId: 'u1', targetTileIndex: 15 });
+
+    const travelBad = sanitizeClientAction({ type: 'FAST_TRAVEL_TRANSPORT', playerId: 'u1', targetTileIndex: 99 }, 'u1');
+    expect(travelBad.error).toBeDefined();
+
+    // Server-only / offline-only actions must be rejected from untrusted clients
+    expect(sanitizeClientAction({ type: 'FINISH_BY_NET_WORTH', playerId: 'u1' }, 'u1').error).toBeDefined();
+    expect(
+      sanitizeClientAction({ type: 'AWARD_BONUS_CASH', playerId: 'u1', amount: 5_000_000, reason: 'hack' }, 'u1').error,
+    ).toBeDefined();
+  });
+
+  it('auto-resolves CHOOSE_CARD (Angklung skill) on turn timeout without soft-locking', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom(
+      { id: 'u1', name: 'Budi', token: 'angklung' },
+      { mode: 'classic', houseRules: { tokenSkills: true } },
+    );
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Siti', token: 'bajaj' });
+    const started = mgr.startMatch(room.code, 'u1', 10_000);
+    expect(started.error).toBeUndefined();
+
+    // Force Angklung player to land on tile 2 (Dana Umum) -> enters CHOOSE_CARD phase
+    const rollRes = mgr.submitAction(room.code, { type: 'ROLL_DICE', playerId: 'u1', forcedDice: [1, 1] }, 11_000);
+    expect(rollRes.error).toBeUndefined();
+    const gsAfterRoll = mgr.getRoomState(room.code)!.gameState!;
+    expect(gsAfterRoll.phase).toBe('CHOOSE_CARD');
+    expect(gsAfterRoll.pendingCardChoices).toHaveLength(2);
+
+    // Let turn timer expire -> server auto-picks first card and exits CHOOSE_CARD
+    const ticks = mgr.tickTimers(11_000 + TURN_TIMEOUT_MS + 100);
+    expect(ticks.length).toBeGreaterThan(0);
+    const gsAfterTimeout = mgr.getRoomState(room.code)!.gameState!;
+    expect(gsAfterTimeout.phase).not.toBe('CHOOSE_CARD');
+    expect(gsAfterTimeout.pendingCardChoices).toBeFalsy();
+  });
+
+  it('finishes express_party room automatically when partyDeadline expires', () => {
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'Budi', token: 'bajaj' }, { mode: 'express_party' });
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Siti', token: 'komodo' });
+    const startNow = 100_000;
+    const started = mgr.startMatch(room.code, 'u1', startNow);
+    expect(started.error).toBeUndefined();
+
+    const gs = mgr.getRoomState(room.code)!.gameState!;
+    expect(gs.mode).toBe('express_party');
+    expect(gs.partyDeadline).toBeGreaterThan(startNow);
+
+    // Tick past partyDeadline -> server triggers FINISH_BY_NET_WORTH
+    const ticks = mgr.tickTimers(gs.partyDeadline! + 500);
+    expect(ticks.length).toBeGreaterThan(0);
+    const finalRoom = mgr.getRoomState(room.code)!;
+    expect(finalRoom.status).toBe('finished');
+    expect(finalRoom.gameState!.phase).toBe('GAME_OVER');
+    expect(finalRoom.gameState!.rankings.length).toBe(2);
+  });
+
+  it('sanitizes Mode Oligarki client actions and auto-resolves AWAITING_TAKEOVER on timeout', () => {
+    // Reject server-only RESOLVE_TAKEOVER from client
+    expect(sanitizeClientAction({ type: 'RESOLVE_TAKEOVER', playerId: 'u1' }, 'u1').error).toBeDefined();
+
+    // Whitelist valid Oligarki actions
+    const trickOk = sanitizeClientAction(
+      { type: 'USE_DIRTY_TRICK', playerId: 'u1', trickId: 'kriminalisasi', targetPlayerId: 'u2' },
+      'u1',
+    );
+    expect(trickOk.error).toBeUndefined();
+    expect(trickOk.action).toMatchObject({ type: 'USE_DIRTY_TRICK', trickId: 'kriminalisasi', targetPlayerId: 'u2' });
+
+    const betOk = sanitizeClientAction({ type: 'PLACE_SIDE_BET', playerId: 'u2', betType: 'jail' }, 'u2');
+    expect(betOk.error).toBeUndefined();
+
+    // Auto-resolve AWAITING_TAKEOVER timeout on server
+    const mgr = new RoomManager();
+    const room = mgr.createPrivateRoom({ id: 'u1', name: 'Menteri 1', token: 'bajaj' }, { mode: 'oligarki' });
+    mgr.joinRoomByCode(room.code, { id: 'u2', name: 'Menteri 2', token: 'komodo' });
+    mgr.startMatch(room.code, 'u1', 10_000);
+
+    const gs = mgr.getRoomState(room.code)!.gameState!;
+    gs.properties[1].ownerId = 'u2';
+    gs.properties[1].houses = 0;
+    gs.players[0].position = 39;
+
+    mgr.submitAction(room.code, { type: 'ROLL_DICE', playerId: 'u1', forcedDice: [1, 1] }, 11_000);
+    const init = mgr.submitAction(room.code, { type: 'INITIATE_TAKEOVER', playerId: 'u1', tileIndex: 1 }, 12_000);
+    expect(init.error).toBeUndefined();
+    expect(mgr.getRoomState(room.code)!.gameState!.phase).toBe('AWAITING_TAKEOVER');
+
+    // Expire takeover timer -> attacker u1 wins the property automatically
+    const expiresAt = mgr.getRoomState(room.code)!.gameState!.pendingTakeover!.expiresAt;
+    const ticks = mgr.tickTimers(expiresAt + 100);
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(mgr.getRoomState(room.code)!.gameState!.properties[1].ownerId).toBe('u1');
+    expect(mgr.getRoomState(room.code)!.gameState!.phase).not.toBe('AWAITING_TAKEOVER');
+  });
 });

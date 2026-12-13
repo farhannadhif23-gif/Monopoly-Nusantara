@@ -2,6 +2,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 .superpowers/
+.agents/
 *.log
 .DS_Store
 .env

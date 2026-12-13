@@ -9,6 +9,7 @@ import {
   applyAction,
   createInitialGameState,
   decideAIAction,
+  formatRupiah,
   ownsFullColorGroup,
   type AIDifficulty,
   type AtomicGameUpdate,
@@ -248,6 +249,23 @@ const AI_BANTER_MONOPOLY = ['MONOPOLI! Siap-siap! 🔥', 'Wilayah ini kuasaku! �
 const AI_BANTER_JAIL = ['Lho kok masuk sel?! 😂', 'Istirahat dulu di penjara... ⛓️'];
 const AI_BANTER_DOUBLE = ['KEMBAR! Hoki nih! 🎲', 'Gas lempar lagi! 🔥'];
 const AI_BANTER_HOTEL = ['Hotel bintang 5 berdiri! 🏨', 'Sewa makin pedas! 🔥'];
+const AI_BANTER_TRICK = [
+  'Ini bukan pungli, ini penyesuaian tarif! 💼',
+  'Anggaran siluman cair, mohon maklum! 🏛️',
+  'Birokrasi memang butuh pelicin! 😈',
+];
+const AI_BANTER_TAKEOVER = [
+  'Sertifikat kamu ganda, tanah ini milik saya! 📜',
+  'Siap-siap sidang sengketa ya! ⚖️',
+];
+const AI_BANTER_BETRAY = [
+  'Maaf, koalisi kita di-reshuffle! 🗡️',
+  'Tidak ada teman abadi, hanya kepentingan abadi! 😈',
+];
+const AI_BANTER_OTT = [
+  'Waduh! Kena OTT juga akhirnya! 🚨',
+  'Saya hanya menjalankan prosedur... 😭',
+];
 
 function pickOne<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -318,6 +336,36 @@ function triggerEventSfx(events: GameEvent[], state: GameState | null, deferImpa
     } else if (ev.type === 'WORLD_EVENT_STARTED') {
       sfx.playEventHorn();
       addCameraTrauma(0.28);
+    } else if (ev.type === 'DIRTY_TRICK_USED') {
+      sfx.playEventHorn();
+      addCameraTrauma(0.38);
+      if (ev.targetTileIndex !== undefined) {
+        triggerBuildBurst(ev.targetTileIndex, false);
+      }
+    } else if (ev.type === 'TAKEOVER_STARTED') {
+      sfx.playAuctionGavel();
+      addCameraTrauma(0.35);
+    } else if (ev.type === 'TAKEOVER_RESOLVED') {
+      sfx.playAuctionGavel();
+      addCameraTrauma(0.48);
+      if (!ev.defended) {
+        triggerCoinBurst(ev.tileIndex, 22);
+      }
+    } else if (ev.type === 'COALITION_FORMED') {
+      sfx.playCash();
+    } else if (ev.type === 'COALITION_BETRAYED') {
+      sfx.playJail();
+      addCameraTrauma(0.65);
+    } else if (ev.type === 'OTT_BUST') {
+      if (deferImpact) {
+        queuedImpactSfx.push('jail');
+      } else {
+        sfx.playJail();
+        addCameraTrauma(0.75);
+      }
+    } else if (ev.type === 'LOAN_SEIZED') {
+      sfx.playAuctionGavel();
+      addCameraTrauma(0.58);
     } else if (ev.type === 'SENT_TO_JAIL') {
       if (deferImpact) {
         queuedImpactSfx.push('jail');
@@ -368,7 +416,14 @@ export interface RentNotice {
   tileName: string;
   amount: number;
   detail?: string;
-  waivedReason?: 'mortgaged' | 'owner_in_jail';
+  waivedReason?: 'mortgaged' | 'owner_in_jail' | 'coalition';
+}
+
+export interface OligarkiBanner {
+  id: number;
+  title: string;
+  subtitle: string;
+  tone: 'crimson' | 'gold' | 'emerald';
 }
 
 export interface MoveLeg {
@@ -427,6 +482,7 @@ let turnToastSeq = 1;
 let moveBatchSeq = 1;
 let moveAnimSeq = 1;
 let monopolySeq = 1;
+let oligarkiBannerSeq = 1;
 let rollSeq = 1;
 let rentDismissSeq = 1;
 let lastAppliedOnlineSeq = 0;
@@ -437,6 +493,7 @@ function resetTransientMatchState() {
   rollSeq++;
   moveAnimSeq++;
   monopolySeq++;
+  oligarkiBannerSeq++;
   rentDismissSeq++;
   turnToastSeq++;
   lastAppliedOnlineSeq = 0;
@@ -448,6 +505,7 @@ function resetTransientMatchState() {
     highlightedOwnerId: null,
     showManageModal: false,
     showTradeModal: false,
+    showOligarkiModal: false,
     showChatDrawer: false,
     pendingRollActionId: null,
     isAnimatingMove: false,
@@ -456,6 +514,7 @@ function resetTransientMatchState() {
     lastDiceInfo: null,
     pendingMoveLegs: {} as Record<string, PendingMoveBatch>,
     monopolyBanner: null,
+    oligarkiBanner: null as OligarkiBanner | null,
     infoToast: null,
     turnToast: null as TurnToast | null,
     presenceNotices: [] as PresenceNotice[],
@@ -500,9 +559,94 @@ function extractAIBanter(
       }
     } else if (ev.type === 'DICE_ROLLED' && ev.isDouble && Math.random() < 0.65) {
       push(ev.playerId, pickOne(AI_BANTER_DOUBLE));
+    } else if (ev.type === 'DIRTY_TRICK_USED') {
+      push(ev.playerId, pickOne(AI_BANTER_TRICK));
+    } else if (ev.type === 'TAKEOVER_STARTED') {
+      push(ev.takeover.attackerId, pickOne(AI_BANTER_TAKEOVER));
+    } else if (ev.type === 'COALITION_BETRAYED') {
+      push(ev.betrayerId, pickOne(AI_BANTER_BETRAY));
+    } else if (ev.type === 'OTT_BUST') {
+      push(ev.playerId, pickOne(AI_BANTER_OTT));
     }
   }
   return out;
+}
+
+function extractOligarkiBanner(events: GameEvent[], state: GameState): OligarkiBanner | null {
+  for (const ev of events) {
+    if (ev.type === 'OTT_BUST') {
+      const target = state.players.find((p) => p.id === ev.playerId);
+      const bountyWinner = ev.bountyWinnerId ? state.players.find((p) => p.id === ev.bountyWinnerId) : null;
+      return {
+        id: oligarkiBannerSeq + 1,
+        title: '🚨 OPERASI TANGKAP TANGAN (OTT)!',
+        subtitle: bountyWinner
+          ? `${target?.name ?? 'Pejabat'} digrebek! ${bountyWinner.name} klaim Bounty Whistleblower +Rp 2 jt!`
+          : `${target?.name ?? 'Pejabat'} kena denda ${formatRupiah(ev.fine, true)} & masuk Rutan!`,
+        tone: 'crimson',
+      };
+    }
+    if (ev.type === 'COALITION_BETRAYED') {
+      const betrayer = state.players.find((p) => p.id === ev.betrayerId);
+      const victim = state.players.find((p) => p.id === ev.victimId);
+      return {
+        id: oligarkiBannerSeq + 1,
+        title: '🗡️ PECAH KONGSI! PENGKHIANATAN KOALISI!',
+        subtitle: `${betrayer?.name ?? 'Sekutu'} menusuk ${victim?.name ?? 'Korban'} dari belakang & menggasak ${formatRupiah(ev.stolenAmount, true)}!`,
+        tone: 'crimson',
+      };
+    }
+    if (ev.type === 'TAKEOVER_RESOLVED') {
+      const attacker = state.players.find((p) => p.id === ev.attackerId);
+      const defender = state.players.find((p) => p.id === ev.defenderId);
+      const tileName = BOARD_TILES[ev.tileIndex]?.name ?? `Petak #${ev.tileIndex}`;
+      return {
+        id: oligarkiBannerSeq + 1,
+        title: ev.defended ? '⚖️ BANDING BERHASIL!' : '📜 MAFIA TANAH MENANG SENGKETA!',
+        subtitle: ev.defended
+          ? `${defender?.name ?? 'Pemilik'} membayar ${formatRupiah(ev.amount, true)} & mempertahankan ${tileName}!`
+          : `${attacker?.name ?? 'Penyerang'} merebut ${tileName} dari ${defender?.name ?? 'Pemilik'} (${formatRupiah(ev.amount, true)})!`,
+        tone: ev.defended ? 'emerald' : 'crimson',
+      };
+    }
+    if (ev.type === 'LOAN_SEIZED') {
+      const debtor = state.players.find((p) => p.id === ev.playerId);
+      const tileName = BOARD_TILES[ev.tileIndex]?.name ?? `Petak #${ev.tileIndex}`;
+      return {
+        id: oligarkiBannerSeq + 1,
+        title: '🏦 SATGAS SITA ASET BERAKSI!',
+        subtitle: `Gagal bayar Dana Talangan! ${tileName} milik ${debtor?.name ?? 'Pemain'} disita Bank!`,
+        tone: 'crimson',
+      };
+    }
+    if (ev.type === 'COALITION_FORMED') {
+      const pA = state.players.find((p) => p.id === ev.playerIds[0]);
+      const pB = state.players.find((p) => p.id === ev.playerIds[1]);
+      return {
+        id: oligarkiBannerSeq + 1,
+        title: '🤝 KOALISI GEMUK TERBENTUK!',
+        subtitle: `${pA?.name ?? 'P1'} & ${pB?.name ?? 'P2'} bebas sewa + diskon Lobi 20% (3 ronde)!`,
+        tone: 'gold',
+      };
+    }
+    if (ev.type === 'DIRTY_TRICK_USED') {
+      const actor = state.players.find((p) => p.id === ev.playerId);
+      const labels: Record<string, string> = {
+        kriminalisasi: '🚨 Surat Panggilan / Kriminalisasi',
+        proyek_mangkrak: '🚧 Segel Proyek Mangkrak',
+        revisi_tarif: '📈 Revisi Tarif & Pungli 3×',
+        studi_banding: '✈️ Studi Banding (Dadu Magnet)',
+        bekingan: '🛡️ Bekingan Orang Dalam',
+      };
+      return {
+        id: oligarkiBannerSeq + 1,
+        title: labels[ev.trickId] ?? '🏛️ Manuver Lobi Gelap',
+        subtitle: `${actor?.name ?? 'Pejabat'} memainkan Anggaran Siluman di Ruang Lobi Gelap!`,
+        tone: 'gold',
+      };
+    }
+  }
+  return null;
 }
 
 function extractRentNotices(events: GameEvent[], state: GameState): RentNotice[] {
@@ -704,6 +848,7 @@ interface GameStore {
   isAnimatingMove: boolean;
   pendingMoveLegs: Record<string, PendingMoveBatch>;
   monopolyBanner: MonopolyBanner | null;
+  oligarkiBanner: OligarkiBanner | null;
   muted: boolean;
   bgmOn: boolean;
   jukebox: JukeboxSelection;
@@ -719,6 +864,7 @@ interface GameStore {
   highlightedOwnerId: string | null;
   showManageModal: boolean;
   showTradeModal: boolean;
+  showOligarkiModal: boolean;
   showChatDrawer: boolean;
   chatMessages: ChatMessage[];
   unreadChat: number;
@@ -750,6 +896,7 @@ interface GameStore {
   triggerCameraFocus: () => void;
   cycleTimeOfDay: () => void;
   clearMonopolyBanner: () => void;
+  clearOligarkiBanner: () => void;
   dismissDiceReveal: () => void;
   setAnimatingMove: (v: boolean) => void;
   consumeMoveLegs: (playerId: string) => PendingMoveBatch | undefined;
@@ -773,6 +920,7 @@ interface GameStore {
   toggleHighlightedOwner: (playerId: string) => void;
   setShowManageModal: (v: boolean) => void;
   setShowTradeModal: (v: boolean) => void;
+  setShowOligarkiModal: (v: boolean) => void;
   setShowChatDrawer: (v: boolean) => void;
 
   openLobby: (playType: PlayType) => void;
@@ -792,7 +940,7 @@ interface GameStore {
   togglePartyCameraFollow: () => void;
   setPartyMiniEventsEnabled: (v: boolean) => void;
   triggerMiniEvent: (kind?: 'rebutan_thr' | 'panjat_pinang', roundNumber?: number) => void;
-  completeMiniEvent: (winnerId: string | null) => void;
+  completeMiniEvent: (winnerIds: string[]) => void;
   toggleGraphicsQuality: () => void;
   startOfflineMatch: () => void;
 
@@ -859,6 +1007,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   isAnimatingMove: false,
   pendingMoveLegs: {},
   monopolyBanner: null,
+  oligarkiBanner: null,
   muted: INITIAL_AUDIO.muted,
   bgmOn: INITIAL_AUDIO.bgmOn,
   jukebox: INITIAL_AUDIO.jukebox,
@@ -874,6 +1023,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   highlightedOwnerId: null,
   showManageModal: false,
   showTradeModal: false,
+  showOligarkiModal: false,
   showChatDrawer: false,
   chatMessages: [],
   unreadChat: 0,
@@ -925,6 +1075,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       timeOfDay: s.timeOfDay === 'day' ? 'sunset' : s.timeOfDay === 'sunset' ? 'night' : 'day',
     })),
   clearMonopolyBanner: () => set({ monopolyBanner: null }),
+  clearOligarkiBanner: () => set({ oligarkiBanner: null }),
   dismissDiceReveal: () => {
     if (!get().diceReveal) return;
     rollSeq++;
@@ -1075,6 +1226,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set((s) => ({ highlightedOwnerId: s.highlightedOwnerId === playerId ? null : playerId })),
   setShowManageModal: (showManageModal) => set({ showManageModal }),
   setShowTradeModal: (showTradeModal) => set({ showTradeModal }),
+  setShowOligarkiModal: (showOligarkiModal) => set({ showOligarkiModal }),
   setShowChatDrawer: (showChatDrawer) => set((s) => ({ showChatDrawer, unreadChat: showChatDrawer ? 0 : s.unreadChat })),
 
   openLobby: (playType) =>
@@ -1233,21 +1385,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  completeMiniEvent: (winnerId) => {
+  completeMiniEvent: (winnerIds) => {
     const s = get();
     const ev = s.activeMiniEvent;
     set({ activeMiniEvent: null });
-    if (!ev || !winnerId || !s.gameState) return;
-    const title = ev.kind === 'rebutan_thr' ? 'Juara Rebutan THR' : 'Juara Panjat Pinang';
-    s.dispatchAction({ type: 'AWARD_BONUS_CASH', playerId: winnerId, amount: ev.reward, reason: title });
-    const winner = s.gameState.players.find((p) => p.id === winnerId);
-    if (winner) {
-      triggerCoinBurst(winner.position, 28);
-      triggerConfetti3D(0, 0, 'monopoly');
-      addCameraTrauma(0.45);
-      sfx.playWin();
-      get().pushPlayerBubble(winner.id, '🏆 +Rp 1 jt!', 'banter');
+    if (!ev || !winnerIds.length || !s.gameState) return;
+    const share = Math.floor(ev.reward / winnerIds.length);
+    if (share <= 0) return;
+    const isTie = winnerIds.length > 1;
+    const baseTitle = ev.kind === 'rebutan_thr' ? 'Juara Rebutan THR' : 'Juara Panjat Pinang';
+    const reason = isTie ? `${baseTitle} (Seri)` : baseTitle;
+    const rewardLabel = `🏆 +${formatRupiah(share, true)}!`;
+    for (const wId of winnerIds) {
+      s.dispatchAction({ type: 'AWARD_BONUS_CASH', playerId: wId, amount: share, reason });
+      const winner = s.gameState.players.find((p) => p.id === wId);
+      if (winner) {
+        triggerCoinBurst(winner.position, isTie ? 18 : 28);
+        get().pushPlayerBubble(winner.id, rewardLabel, 'banter');
+      }
     }
+    triggerConfetti3D(0, 0, 'monopoly');
+    addCameraTrauma(0.45);
+    sfx.playWin();
   },
 
   toggleGraphicsQuality: () =>
@@ -1587,6 +1746,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
           if (monopolySeq === mSeq) set({ monopolyBanner: null });
         }, 3600);
       }
+      const oBanner = events.length > 0 ? extractOligarkiBanner(events, gameState) : null;
+      if (oBanner) {
+        const oSeq = ++oligarkiBannerSeq;
+        oBanner.id = oSeq;
+        setTimeout(() => {
+          if (oligarkiBannerSeq === oSeq) set({ oligarkiBanner: null });
+        }, 3600);
+      }
       if (events.length > 0) {
         for (const b of extractAIBanter(events, gameState, Boolean(banner))) {
           get().pushPlayerBubble(b.playerId, b.text, 'banter');
@@ -1623,11 +1790,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
           diceReveal: rolled ? false : st.diceReveal,
           lastDiceInfo: diceInfo ?? st.lastDiceInfo,
           monopolyBanner: banner ?? st.monopolyBanner,
+          oligarkiBanner: oBanner ?? st.oligarkiBanner,
           queuedCashPopups: freshPopups.length > 0 ? [...st.queuedCashPopups, ...freshPopups] : st.queuedCashPopups,
           queuedRentNotices:
             freshRentNotices.length > 0 ? [...st.queuedRentNotices, ...freshRentNotices] : st.queuedRentNotices,
           showManageModal: turnOrPhaseChanged ? false : st.showManageModal,
           showTradeModal: turnOrPhaseChanged ? false : st.showTradeModal,
+          showOligarkiModal: turnOrPhaseChanged ? false : st.showOligarkiModal,
         };
       });
 
@@ -1925,6 +2094,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
         if (monopolySeq === seq) set({ monopolyBanner: null });
       }, 3600);
     }
+    const oBanner = extractOligarkiBanner(res.events, res.state);
+    if (oBanner) {
+      const oSeq = ++oligarkiBannerSeq;
+      oBanner.id = oSeq;
+      setTimeout(() => {
+        if (oligarkiBannerSeq === oSeq) set({ oligarkiBanner: null });
+      }, 3600);
+    }
     for (const b of extractAIBanter(res.events, res.state, Boolean(banner))) {
       get().pushPlayerBubble(b.playerId, b.text, 'banter');
     }
@@ -1973,12 +2150,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
         isAnimatingMove: moved ? true : st.isAnimatingMove,
         pendingMoveLegs: mergedLegs,
         monopolyBanner: banner ?? st.monopolyBanner,
+        oligarkiBanner: oBanner ?? st.oligarkiBanner,
         queuedCashPopups: freshPopups.length > 0 ? [...st.queuedCashPopups, ...freshPopups] : st.queuedCashPopups,
         queuedRentNotices:
           freshRentNotices.length > 0 ? [...st.queuedRentNotices, ...freshRentNotices] : st.queuedRentNotices,
         inspectedTile: clearInspected ? null : st.inspectedTile,
         showManageModal: closeModals ? false : st.showManageModal,
         showTradeModal: closeModals ? false : st.showTradeModal,
+        showOligarkiModal: closeModals ? false : st.showOligarkiModal,
       };
     });
 

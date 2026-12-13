@@ -2,8 +2,21 @@ import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { TimeOfDay } from '../store/gameStore';
+import {
+  GlbBalloon,
+  GlbInstancedClouds,
+  GlbInstancedPalms,
+  GlbInstancedSeabirds,
+  GlbJukung,
+  GlbLandmark,
+  GlbPinisi,
+  GlbVolcano,
+  MODEL_URLS,
+  SafeModel,
+} from './glbModels';
+import { DistantArchipelagoRing, NusantaraOcean } from './NusantaraEnvironment';
 
-const ALL_PALM_TREES: Array<{ pos: [number, number, number]; scale: number }> = [
+const OUTER_PALM_TREES: Array<{ pos: [number, number, number]; scale: number }> = [
   // NW volcanic ridge island
   { pos: [-10.18, -0.053, -13.015], scale: 1.485 },
   { pos: [-13.69, -0.053, -10.315], scale: 1.2825 },
@@ -25,6 +38,9 @@ const ALL_PALM_TREES: Array<{ pos: [number, number, number]; scale: number }> = 
   { pos: [-16.208, -0.124, 1.024], scale: 1.216 },
   // East Prambanan island
   { pos: [16.295, -0.12, -1.235], scale: 1.3 },
+];
+
+const INNER_PALM_TREES: Array<{ pos: [number, number, number]; scale: number }> = [
   // SW inner Rumah Gadang island
   { pos: [-2.58, 0.18, 2.97], scale: 0.8 },
   // Central island
@@ -33,6 +49,15 @@ const ALL_PALM_TREES: Array<{ pos: [number, number, number]; scale: number }> = 
   { pos: [-1.5, 0.24, 0.65], scale: 0.9 },
   { pos: [1.5, 0.24, 0.65], scale: 0.85 },
 ];
+
+const ALL_PALM_TREES = [...OUTER_PALM_TREES, ...INNER_PALM_TREES];
+const SEABIRD_ANGLES = [0, 1.1, 2.5, 4.2] as const;
+const SKY_CLOUDS = [
+  { pos: [6.5, 0, -5.5] as [number, number, number], scale: 1.15, rotY: 0.3 },
+  { pos: [-7.2, 0.4, 4.8] as [number, number, number], scale: 1.25, rotY: 2.1 },
+  { pos: [1.5, 0.2, 8.2] as [number, number, number], scale: 1.08, rotY: 4.0 },
+  { pos: [-4.8, 0.5, -7.8] as [number, number, number], scale: 1.2, rotY: 5.2 },
+] as const;
 
 function InstancedPalmTrees() {
   const trunkRef = useRef<THREE.InstancedMesh>(null);
@@ -314,56 +339,27 @@ function HotAirBalloon({
 
   return (
     <group ref={ref} position={position}>
-      {/* Envelope Crown & Body */}
-      <mesh position={[0, 0.56, 0]} castShadow>
-        <sphereGeometry args={[0.42, 16, 12]} />
-        <meshStandardMaterial
-          color={color}
-          emissive={isWarmLit ? color : '#000000'}
-          emissiveIntensity={isWarmLit ? 0.35 : 0}
-          roughness={0.52}
-        />
-      </mesh>
-      <mesh position={[0, 0.56, 0]} scale={[1.04, 0.38, 1.04]}>
-        <sphereGeometry args={[0.42, 16, 8]} />
-        <meshStandardMaterial
-          color={stripeColor}
-          emissive={isWarmLit ? stripeColor : '#000000'}
-          emissiveIntensity={isWarmLit ? 0.45 : 0}
-          roughness={0.42}
-        />
-      </mesh>
-      <mesh position={[0, 0.98, 0]}>
-        <sphereGeometry args={[0.07, 8, 8]} />
-        <meshStandardMaterial color="#FACC15" metalness={0.6} roughness={0.25} />
-      </mesh>
-      {/* Envelope Throat Collar */}
-      <mesh position={[0, 0.19, 0]}>
-        <cylinderGeometry args={[0.16, 0.12, 0.08, 10]} />
-        <meshStandardMaterial color={stripeColor} roughness={0.5} />
-      </mesh>
-      {/* 4 Suspension Ropes */}
-      {[
-        [-0.07, -0.07],
-        [0.07, -0.07],
-        [-0.07, 0.07],
-        [0.07, 0.07],
-      ].map(([rx, rz], idx) => (
-        <mesh key={idx} position={[rx, 0.08, rz]}>
-          <cylinderGeometry args={[0.008, 0.008, 0.2, 4]} />
-          <meshStandardMaterial color="#D6D3D1" />
-        </mesh>
-      ))}
-      {/* Burner Glow */}
-      <mesh position={[0, 0.11, 0]}>
-        <sphereGeometry args={[0.085, 8, 8]} />
-        <meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={isWarmLit ? 2.0 : 0.7} />
-      </mesh>
-      {/* Wicker Basket */}
-      <mesh position={[0, -0.05, 0]} castShadow>
-        <boxGeometry args={[0.18, 0.14, 0.18]} />
-        <meshStandardMaterial color="#78350F" roughness={0.85} />
-      </mesh>
+      <SafeModel
+        fallback={
+          <>
+            <mesh position={[0, 0.56, 0]} castShadow>
+              <sphereGeometry args={[0.42, 16, 12]} />
+              <meshStandardMaterial
+                color={color}
+                emissive={isWarmLit ? color : '#000000'}
+                emissiveIntensity={isWarmLit ? 0.35 : 0}
+                roughness={0.52}
+              />
+            </mesh>
+            <mesh position={[0, -0.05, 0]} castShadow>
+              <boxGeometry args={[0.18, 0.14, 0.18]} />
+              <meshStandardMaterial color="#78350F" roughness={0.85} />
+            </mesh>
+          </>
+        }
+      >
+        <GlbBalloon color={color} stripeColor={stripeColor} isWarmLit={isWarmLit} scale={0.85} />
+      </SafeModel>
     </group>
   );
 }
@@ -380,13 +376,18 @@ const FLOATING_LANTERN_POSITIONS: Array<[number, number]> = [
   [-3.65, 1.35],
 ];
 
-export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { timeOfDay: TimeOfDay }) {
+export const NusantaraDiorama = memo(function NusantaraDiorama({
+  timeOfDay,
+  isEco = false,
+}: {
+  timeOfDay: TimeOfDay;
+  isEco?: boolean;
+}) {
   const cloudsRef = useRef<THREE.Group>(null);
   const birdsRef = useRef<THREE.Group>(null);
   const pinisiRef = useRef<THREE.Group>(null);
   const fishingBoatRef = useRef<THREE.Group>(null);
   const trainRef = useRef<THREE.Group>(null);
-  const flameRef = useRef<THREE.Mesh>(null);
   const lighthouseBeamRef = useRef<THREE.Group>(null);
   const smoke1Ref = useRef<THREE.Mesh>(null);
   const smoke2Ref = useRef<THREE.Mesh>(null);
@@ -399,7 +400,6 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
   const isNight = timeOfDay === 'night';
   const isSunset = timeOfDay === 'sunset';
   const isWarmLit = isNight || isSunset;
-  const outerOceanColor = timeOfDay === 'day' ? '#0284C7' : isSunset ? '#1E3A8A' : '#062038';
   const innerSeaColor = timeOfDay === 'day' ? '#0EA5E9' : isSunset ? '#0369A1' : '#0C4A6E';
 
   const starPositions = useMemo(() => {
@@ -441,16 +441,16 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
     }
     if (pinisiRef.current) {
       const angle = t * 0.14;
-      pinisiRef.current.position.x = Math.cos(angle) * 8.4;
-      pinisiRef.current.position.z = Math.sin(angle) * 8.4;
+      pinisiRef.current.position.x = Math.cos(angle) * 10.45;
+      pinisiRef.current.position.z = Math.sin(angle) * 10.45;
       pinisiRef.current.rotation.y = -angle;
       pinisiRef.current.position.y = -0.25 + Math.sin(t * 2.1) * 0.04;
       pinisiRef.current.rotation.z = Math.sin(t * 1.8) * 0.05;
     }
     if (fishingBoatRef.current) {
       const angle = t * 0.11 + Math.PI;
-      fishingBoatRef.current.position.x = Math.cos(angle) * 9.3;
-      fishingBoatRef.current.position.z = Math.sin(angle) * 9.3;
+      fishingBoatRef.current.position.x = Math.cos(angle) * 11.05;
+      fishingBoatRef.current.position.z = Math.sin(angle) * 11.05;
       fishingBoatRef.current.rotation.y = -angle;
       fishingBoatRef.current.position.y = -0.27 + Math.sin(t * 2.5 + 1) * 0.035;
     }
@@ -459,10 +459,6 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
       trainRef.current.position.x = Math.cos(a) * 2.96;
       trainRef.current.position.z = Math.sin(a) * 2.96;
       trainRef.current.rotation.y = -a + Math.PI;
-    }
-    if (flameRef.current) {
-      const s = 1 + Math.sin(t * 5) * 0.09;
-      flameRef.current.scale.set(s, s, s);
     }
     if (lighthouseBeamRef.current) {
       lighthouseBeamRef.current.rotation.y = t * 0.85;
@@ -509,10 +505,8 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
       {/* ===================================================================== */}
       {/* OUTER NUSANTARA ARCHIPELAGO OCEAN, SKY & LANDMARK BACKGROUND MODELS   */}
       {/* ===================================================================== */}
-      <mesh position={[0, -0.4, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[76, 76]} />
-        <meshStandardMaterial color={outerOceanColor} roughness={0.32} metalness={0.22} />
-      </mesh>
+      <NusantaraOcean timeOfDay={timeOfDay} isEco={isEco} />
+      <DistantArchipelagoRing timeOfDay={timeOfDay} />
 
       {/* Sun / Moon Celestial Body */}
       {timeOfDay === 'day' && (
@@ -543,78 +537,102 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
         </group>
       )}
 
-      {/* NW Background: Twin Volcanic Ridge (Gunung Agung & Rinjani) + Terasering Sawah */}
+      {/* NW Background: Twin Volcanic Ridge (Gunung Agung & Rinjani) + Organic Savanna Island */}
       <group position={[-11.8, -0.35, -11.8]} scale={1.35}>
-        <mesh receiveShadow>
-          <cylinderGeometry args={[2.6, 3.3, 0.44, 16]} />
-          <meshStandardMaterial color="#15803D" roughness={0.85} />
-        </mesh>
-        {/* Stepped Rice Terraces (Terasering) */}
-        <mesh position={[0.4, 0.28, 0.4]} receiveShadow>
-          <cylinderGeometry args={[1.95, 2.3, 0.16, 14]} />
-          <meshStandardMaterial color="#22C55E" roughness={0.82} />
-        </mesh>
-        <mesh position={[-0.4, 1.05, -0.2]} castShadow>
-          <coneGeometry args={[1.55, 2.05, 10]} />
-          <meshStandardMaterial color="#166534" roughness={0.88} />
-        </mesh>
-        {/* Glowing Volcanic Crater Rim */}
-        <mesh position={[-0.4, 2.02, -0.2]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[0.24, 10]} />
-          <meshStandardMaterial color="#F97316" emissive="#EA580C" emissiveIntensity={isWarmLit ? 1.6 : 0.4} />
-        </mesh>
-        <mesh position={[0.9, 0.72, 0.5]} castShadow>
-          <coneGeometry args={[1.05, 1.35, 9]} />
-          <meshStandardMaterial color="#14532D" roughness={0.9} />
-        </mesh>
+        <SafeModel
+          fallback={
+            <mesh receiveShadow>
+              <cylinderGeometry args={[2.6, 3.3, 0.44, 16]} />
+              <meshStandardMaterial color="#15803D" roughness={0.85} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauTebingSavana}
+            position={[0, -0.26, 0]}
+            rotation={[0, 0.4, 0]}
+            scale={3.1}
+            castShadow={false}
+          />
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <>
+              <mesh position={[-0.4, 1.05, -0.2]} castShadow>
+                <coneGeometry args={[1.55, 2.05, 10]} />
+                <meshStandardMaterial color="#166534" roughness={0.88} />
+              </mesh>
+              <mesh position={[0.9, 0.72, 0.5]} castShadow>
+                <coneGeometry args={[1.05, 1.35, 9]} />
+                <meshStandardMaterial color="#14532D" roughness={0.9} />
+              </mesh>
+            </>
+          }
+        >
+          <GlbVolcano position={[-0.35, 0.18, -0.2]} scale={1.08} isWarmLit={isWarmLit} castShadow={false} />
+          <GlbVolcano
+            position={[1.1, 0.14, 0.55]}
+            rotation={[0, 2.2, 0]}
+            scale={0.66}
+            isWarmLit={isWarmLit}
+            castShadow={false}
+          />
+        </SafeModel>
       </group>
 
-      {/* NE Background: Mercusuar Nusantara (Coastal Lighthouse with Rotating Light Beam) */}
+      {/* NE Background: Mercusuar Nusantara (mercusuar.glb + Organic Sandy Island) */}
       <group position={[11.6, -0.35, -11.2]} scale={1.25}>
-        <mesh receiveShadow>
-          <cylinderGeometry args={[2.1, 2.7, 0.42, 14]} />
-          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
-        </mesh>
-        <mesh position={[0, 0.25, 0]} receiveShadow>
-          <cylinderGeometry args={[1.65, 1.95, 0.3, 12]} />
-          <meshStandardMaterial color="#16A34A" roughness={0.85} />
-        </mesh>
-        {/* Red & White Striped Lighthouse Tower */}
-        <mesh position={[0, 0.75, 0]} castShadow>
-          <cylinderGeometry args={[0.38, 0.52, 0.85, 12]} />
-          <meshStandardMaterial color="#F8FAFC" roughness={0.4} />
-        </mesh>
-        <mesh position={[0, 1.45, 0]} castShadow>
-          <cylinderGeometry args={[0.32, 0.38, 0.6, 12]} />
-          <meshStandardMaterial color="#DC2626" roughness={0.4} />
-        </mesh>
-        <mesh position={[0, 2.0, 0]} castShadow>
-          <cylinderGeometry args={[0.26, 0.32, 0.55, 12]} />
-          <meshStandardMaterial color="#F8FAFC" roughness={0.4} />
-        </mesh>
-        {/* Lantern Room & Rotating Light Beam */}
-        <mesh position={[0, 2.4, 0]}>
-          <cylinderGeometry args={[0.28, 0.28, 0.28, 12]} />
-          <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={isWarmLit ? 2.0 : 0.8} />
-        </mesh>
-        <mesh position={[0, 2.68, 0]} castShadow>
-          <coneGeometry args={[0.34, 0.32, 12]} />
-          <meshStandardMaterial color="#DC2626" roughness={0.4} />
-        </mesh>
-        <group ref={lighthouseBeamRef} position={[0, 2.4, 0]}>
-          <mesh position={[0, -0.1, 2.4]} rotation={[Math.PI / 2, 0, 0]}>
-            <coneGeometry args={[0.85, 4.4, 14, 1, true]} />
-            <meshStandardMaterial
-              color="#FEF08A"
-              emissive="#FDE047"
-              emissiveIntensity={isWarmLit ? 0.9 : 0.2}
-              transparent
-              opacity={isNight ? 0.28 : isSunset ? 0.18 : 0.06}
-              side={THREE.DoubleSide}
-              depthWrite={false}
-            />
-          </mesh>
-        </group>
+        <SafeModel
+          fallback={
+            <mesh receiveShadow>
+              <cylinderGeometry args={[2.1, 2.7, 0.42, 14]} />
+              <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauPantaiPasir}
+            position={[0, -0.02, 0]}
+            rotation={[0, 1.2, 0]}
+            scale={2.75}
+            castShadow={false}
+          />
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 1.3, 0]} castShadow>
+              <cylinderGeometry args={[0.3, 0.48, 1.8, 12]} />
+              <meshStandardMaterial color="#F8FAFC" roughness={0.4} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.mercusuar}
+            position={[0, 0.36, 0]}
+            rotation={[0, -Math.PI * 0.75, 0]}
+            scale={1.12}
+            castShadow={false}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['LHFresnelGlow', 'LHWinGlow']}
+            dayEmissive={0.9}
+            warmEmissive={3.4}
+          />
+        </SafeModel>
+        {isWarmLit && (
+          <group ref={lighthouseBeamRef} position={[0, 2.78, 0]}>
+            <mesh position={[0, -0.04, 2.35]} rotation={[-Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.14, 0.95, 4.4, 16, 1, true]} />
+              <meshBasicMaterial
+                color="#FEF08A"
+                transparent
+                opacity={isNight ? 0.24 : 0.14}
+                side={THREE.DoubleSide}
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+              />
+            </mesh>
+          </group>
+        )}
       </group>
 
       {/* SW Background: Raja Ampat Karst Lagoon, Turquoise Coral Ring & Overwater Resort */}
@@ -665,98 +683,116 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
         </mesh>
       </group>
 
-      {/* SE Background: Pura & Candi Bentar Bali Island */}
+      {/* SE Background: Pura Meru & Candi Bentar Bali Island (pura_bali.glb + Organic Sandy Island) */}
       <group position={[11.6, -0.35, 11.4]} scale={1.3}>
-        <mesh receiveShadow>
-          <cylinderGeometry args={[2.3, 2.8, 0.4, 14]} />
-          <meshStandardMaterial color="#15803D" roughness={0.85} />
-        </mesh>
-        {/* Candi Bentar Split Gate */}
-        {[-0.45, 0.45].map((gx, i) => (
-          <group key={i} position={[gx, 0.2, 0.7]}>
-            <mesh position={[0, 0.42, 0]} castShadow>
-              <boxGeometry args={[0.32, 0.85, 0.34]} />
+        <SafeModel
+          fallback={
+            <mesh receiveShadow>
+              <cylinderGeometry args={[2.3, 2.8, 0.4, 14]} />
+              <meshStandardMaterial color="#15803D" roughness={0.85} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauPantaiPasir}
+            position={[0, -0.18, 0]}
+            rotation={[0, 2.5, 0]}
+            scale={2.8}
+            castShadow={false}
+          />
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.5, 0]} castShadow>
+              <boxGeometry args={[0.8, 0.7, 0.8]} />
               <meshStandardMaterial color="#78716C" roughness={0.85} />
             </mesh>
-            <mesh position={[0, 1.0, 0]} castShadow>
-              <coneGeometry args={[0.24, 0.42, 4]} />
-              <meshStandardMaterial color="#57534E" roughness={0.85} />
-            </mesh>
-          </group>
-        ))}
-        {/* 3-Tier Pura Meru Pagoda */}
-        <group position={[0, 0.2, -0.55]}>
-          <mesh position={[0, 0.22, 0]} castShadow>
-            <boxGeometry args={[0.7, 0.44, 0.7]} />
-            <meshStandardMaterial color="#78350F" roughness={0.7} />
-          </mesh>
-          <mesh position={[0, 0.62, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-            <coneGeometry args={[0.62, 0.35, 4]} />
-            <meshStandardMaterial color="#1E293B" roughness={0.6} />
-          </mesh>
-          <mesh position={[0, 0.94, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-            <coneGeometry args={[0.45, 0.32, 4]} />
-            <meshStandardMaterial color="#1E293B" roughness={0.6} />
-          </mesh>
-          <mesh position={[0, 1.24, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-            <coneGeometry args={[0.28, 0.32, 4]} />
-            <meshStandardMaterial color="#F59E0B" metalness={0.5} roughness={0.3} />
-          </mesh>
-        </group>
-        {/* Warm Temple Lanterns */}
-        {[-0.85, 0.85].map((lx, i) => (
-          <mesh key={i} position={[lx, 0.45, 0.1]}>
-            <sphereGeometry args={[0.1, 8, 8]} />
-            <meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={isWarmLit ? 1.5 : 0.3} />
-          </mesh>
-        ))}
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.puraBali}
+            position={[0, 0.19, 0]}
+            rotation={[0, Math.PI / 4, 0]}
+            scale={1.35}
+            castShadow={false}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['BaliLantern']}
+            dayEmissive={0.6}
+            warmEmissive={3.2}
+          />
+        </SafeModel>
       </group>
 
       {/* 4 Cardinal Cultural Background Landmarks */}
-      {/* North: Danau Toba & Rumah Bolon Batak */}
+      {/* North: Kaldera Danau Toba, Pulau Samosir & Rumah Bolon Batak (pulau_danau_toba.glb) */}
       <group position={[0, -0.38, -14.8]} scale={1.3}>
-        <mesh receiveShadow>
-          <cylinderGeometry args={[2.4, 3.1, 0.42, 16]} />
-          <meshStandardMaterial color="#15803D" roughness={0.85} />
-        </mesh>
-        {/* Crater Lake Toba */}
-        <mesh position={[-0.55, 0.22, 0.35]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[0.92, 18]} />
-          <meshStandardMaterial color="#0284C7" roughness={0.18} metalness={0.25} />
-        </mesh>
-        {/* Rumah Bolon Saddle-Roof Batak House */}
-        <group position={[0.85, 0.2, -0.25]}>
-          <mesh position={[0, 0.24, 0]} castShadow>
-            <boxGeometry args={[0.68, 0.34, 0.5]} />
-            <meshStandardMaterial color="#78350F" roughness={0.75} />
-          </mesh>
-          <mesh position={[0, 0.25, 0.26]}>
-            <planeGeometry args={[0.36, 0.14]} />
-            <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={isWarmLit ? 1.2 : 0.2} />
-          </mesh>
-          <mesh position={[0, 0.54, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-            <coneGeometry args={[0.54, 0.42, 4]} />
-            <meshStandardMaterial color="#1E293B" roughness={0.65} />
-          </mesh>
-        </group>
+        <SafeModel
+          fallback={
+            <>
+              <mesh receiveShadow>
+                <cylinderGeometry args={[2.4, 3.1, 0.42, 16]} />
+                <meshStandardMaterial color="#15803D" roughness={0.85} />
+              </mesh>
+              <mesh position={[-0.55, 0.22, 0.35]} rotation={[-Math.PI / 2, 0, 0]}>
+                <circleGeometry args={[0.92, 18]} />
+                <meshStandardMaterial color="#0284C7" roughness={0.18} metalness={0.25} />
+              </mesh>
+            </>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauDanauToba}
+            position={[0, -0.02, 0]}
+            scale={1.08}
+            castShadow={false}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['BolonWin']}
+            dayEmissive={0.45}
+            warmEmissive={2.8}
+          />
+        </SafeModel>
       </group>
 
-      {/* South: Pelabuhan Sunda Kelapa Harbor & Spice Pier */}
+      {/* South: Pelabuhan Sunda Kelapa Harbor & Spice Pier (dermaga_sunda_kelapa.glb + Organic Sandy Island) */}
       <group position={[0, -0.38, 14.8]} scale={1.22}>
-        <mesh receiveShadow>
-          <cylinderGeometry args={[2.1, 2.7, 0.38, 14]} />
-          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
-        </mesh>
-        <mesh position={[0, 0.2, -0.2]} receiveShadow>
-          <cylinderGeometry args={[1.55, 1.85, 0.24, 12]} />
-          <meshStandardMaterial color="#16A34A" roughness={0.85} />
-        </mesh>
-        {/* Wooden Harbor Pier */}
-        <mesh position={[0, 0.28, -1.65]} castShadow>
-          <boxGeometry args={[0.72, 0.1, 1.5]} />
-          <meshStandardMaterial color="#92400E" roughness={0.8} />
-        </mesh>
-        {/* Harbor Warehouse & Lanterns */}
+        <SafeModel
+          fallback={
+            <mesh receiveShadow>
+              <cylinderGeometry args={[2.1, 2.7, 0.38, 14]} />
+              <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauPantaiPasir}
+            position={[0, -0.06, 0]}
+            rotation={[0, -0.6, 0]}
+            scale={2.75}
+            castShadow={false}
+          />
+        </SafeModel>
+        {/* Wooden Harbor Pier with Lanterns & Cargo */}
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.28, -1.65]} castShadow>
+              <boxGeometry args={[0.72, 0.1, 1.5]} />
+              <meshStandardMaterial color="#92400E" roughness={0.8} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.dermagaSundaKelapa}
+            position={[0, 0.02, -1.72]}
+            scale={1.15}
+            castShadow={false}
+            receiveShadow={false}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['PierLampGlow']}
+            dayEmissive={0.6}
+            warmEmissive={3.2}
+          />
+        </SafeModel>
+        {/* Harbor Warehouse */}
         <mesh position={[-0.45, 0.48, 0.1]} castShadow>
           <boxGeometry args={[0.72, 0.42, 0.56]} />
           <meshStandardMaterial color="#B45309" roughness={0.7} />
@@ -765,154 +801,145 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
           <coneGeometry args={[0.58, 0.28, 4]} />
           <meshStandardMaterial color="#7C2D12" roughness={0.65} />
         </mesh>
-        {[-0.3, 0.3].map((lx, i) => (
-          <mesh key={i} position={[lx, 0.45, -2.25]}>
-            <sphereGeometry args={[0.08, 8, 8]} />
-            <meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={isWarmLit ? 1.8 : 0.4} />
-          </mesh>
-        ))}
       </group>
 
-      {/* West: Pulau Komodo Sanctuary & Dragon Guardian */}
+      {/* West: Pulau Komodo Sanctuary & Naga Komodo Guardian (pulau_tebing_savana.glb + bukit_komodo.glb + patung_komodo.glb) */}
       <group position={[-14.8, -0.38, 0]} scale={1.28}>
-        <mesh receiveShadow>
-          <cylinderGeometry args={[2.2, 2.8, 0.4, 14]} />
-          <meshStandardMaterial color="#65A30D" roughness={0.88} />
-        </mesh>
-        <mesh position={[-0.4, 0.65, -0.3]} castShadow>
-          <coneGeometry args={[1.15, 1.1, 9]} />
-          <meshStandardMaterial color="#4D7C0F" roughness={0.9} />
-        </mesh>
-        {/* Sculpted Komodo Guardian Statue */}
-        <group position={[0.55, 0.34, 0.35]} rotation={[0, 0.8, 0]}>
-          <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <capsuleGeometry args={[0.18, 0.48, 4, 10]} />
-            <meshStandardMaterial color="#059669" roughness={0.55} />
-          </mesh>
-          <mesh position={[0, 0.12, 0.42]} castShadow>
-            <boxGeometry args={[0.22, 0.18, 0.28]} />
-            <meshStandardMaterial color="#047857" roughness={0.55} />
-          </mesh>
-          <mesh position={[0, -0.02, -0.45]} rotation={[-Math.PI / 2.2, 0, 0]} castShadow>
-            <coneGeometry args={[0.11, 0.48, 6]} />
-            <meshStandardMaterial color="#047857" roughness={0.6} />
-          </mesh>
-        </group>
+        <SafeModel
+          fallback={
+            <mesh receiveShadow>
+              <cylinderGeometry args={[2.2, 2.8, 0.4, 14]} />
+              <meshStandardMaterial color="#65A30D" roughness={0.88} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauTebingSavana}
+            position={[0, -0.25, 0]}
+            rotation={[0, 1.7, 0]}
+            scale={2.85}
+            castShadow={false}
+          />
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <mesh position={[-0.65, 0.65, -0.45]} castShadow>
+              <coneGeometry args={[1.05, 1.05, 9]} />
+              <meshStandardMaterial color="#4D7C0F" roughness={0.9} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.bukitKomodo}
+            position={[-0.45, 0.19, -0.45]}
+            rotation={[0, 0.6, 0]}
+            scale={0.92}
+            castShadow={false}
+            receiveShadow={false}
+          />
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <mesh position={[0.55, 0.34, 0.35]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <capsuleGeometry args={[0.18, 0.48, 4, 10]} />
+              <meshStandardMaterial color="#059669" roughness={0.55} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.komodo}
+            position={[0.48, 0.19, 0.36]}
+            rotation={[0, -Math.PI * 0.38, 0]}
+            scale={1.32}
+            castShadow={false}
+          />
+        </SafeModel>
       </group>
 
-      {/* East: Prambanan Temple Complex */}
+      {/* East: Prambanan Temple Complex (pulau_tebing_savana.glb + candi_prambanan.glb) */}
       <group position={[14.8, -0.38, 0]} scale={1.3}>
-        <mesh receiveShadow>
-          <cylinderGeometry args={[2.3, 2.95, 0.42, 14]} />
-          <meshStandardMaterial color="#15803D" roughness={0.85} />
-        </mesh>
-        {/* Stone Temple Courtyard */}
-        <mesh position={[0, 0.26, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.85, 0.18, 1.85]} />
-          <meshStandardMaterial color="#78716C" roughness={0.85} />
-        </mesh>
-        {/* Central Candi Siwa + Flanking Brahma & Vishnu Spires */}
-        {[
-          [0, 0, 0.36, 1.35],
-          [0, -0.58, 0.26, 0.95],
-          [0, 0.58, 0.26, 0.95],
-        ].map(([cx, cz, cw, ch], idx) => (
-          <group key={idx} position={[cx, 0.35, cz]}>
-            <mesh position={[0, ch * 0.25, 0]} castShadow>
-              <boxGeometry args={[cw, ch * 0.5, cw]} />
+        <SafeModel
+          fallback={
+            <mesh receiveShadow>
+              <cylinderGeometry args={[2.3, 2.95, 0.42, 14]} />
+              <meshStandardMaterial color="#15803D" roughness={0.85} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauTebingSavana}
+            position={[0, -0.24, 0]}
+            rotation={[0, -1.1, 0]}
+            scale={2.9}
+            castShadow={false}
+          />
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.65, 0]} castShadow>
+              <boxGeometry args={[1.2, 1.0, 1.2]} />
               <meshStandardMaterial color="#57534E" roughness={0.85} />
             </mesh>
-            <mesh position={[0, ch * 0.72, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-              <coneGeometry args={[cw * 0.65, ch * 0.65, 4]} />
-              <meshStandardMaterial color="#44403C" roughness={0.82} />
-            </mesh>
-          </group>
-        ))}
-        {[-0.65, 0.65].map((tx, i) => (
-          <mesh key={i} position={[-0.65, 0.45, tx]}>
-            <sphereGeometry args={[0.08, 8, 8]} />
-            <meshStandardMaterial color="#FEF08A" emissive="#F97316" emissiveIntensity={isWarmLit ? 1.8 : 0.4} />
-          </mesh>
-        ))}
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.prambanan}
+            position={[0, 0.2, 0]}
+            rotation={[0, Math.PI / 2, 0]}
+            scale={1.28}
+            castShadow={false}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['PrambananGlow']}
+            dayEmissive={0.5}
+            warmEmissive={3.0}
+          />
+        </SafeModel>
       </group>
 
-      {/* Sailing Grand Pinisi Schooner in Outer Ocean */}
-      <group ref={pinisiRef} position={[8.4, -0.25, 0]} scale={1.65}>
-        <mesh castShadow>
-          <boxGeometry args={[0.24, 0.12, 0.62]} />
-          <meshStandardMaterial color="#92400E" roughness={0.65} />
-        </mesh>
-        <mesh position={[0, 0.32, 0.08]} castShadow>
-          <cylinderGeometry args={[0.018, 0.022, 0.56, 6]} />
-          <meshStandardMaterial color="#78350F" />
-        </mesh>
-        <mesh position={[0, 0.26, -0.14]} castShadow>
-          <cylinderGeometry args={[0.015, 0.018, 0.44, 6]} />
-          <meshStandardMaterial color="#78350F" />
-        </mesh>
-        <mesh position={[0, 0.36, 0.1]} rotation={[0, Math.PI / 2, 0]} castShadow>
-          <coneGeometry args={[0.2, 0.42, 3]} />
-          <meshStandardMaterial color="#FFFFFF" roughness={0.5} />
-        </mesh>
-        <mesh position={[0, 0.29, -0.12]} rotation={[0, Math.PI / 2, 0]} castShadow>
-          <coneGeometry args={[0.15, 0.32, 3]} />
-          <meshStandardMaterial color="#F8FAFC" roughness={0.5} />
-        </mesh>
-        <mesh position={[0, 0.15, 0.3]}>
-          <sphereGeometry args={[0.04, 8, 8]} />
-          <meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={isWarmLit ? 1.5 : 0.2} />
-        </mesh>
+      {/* Sailing Grand Pinisi Schooner in Outer Ocean (kapal_pinisi.glb) */}
+      <group ref={pinisiRef} position={[10.45, -0.25, 0]} scale={1.15}>
+        <SafeModel
+          fallback={
+            <mesh castShadow>
+              <boxGeometry args={[0.24, 0.12, 0.62]} />
+              <meshStandardMaterial color="#92400E" roughness={0.65} />
+            </mesh>
+          }
+        >
+          <GlbPinisi position={[0, -0.05, 0]} scale={1} castShadow={false} receiveShadow={false} />
+        </SafeModel>
         {/* Translucent White Sea Wake Trail behind Pinisi */}
-        <mesh position={[0, -0.05, -0.58]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[0.3, 0.65]} />
+        <mesh position={[0, -0.04, -0.86]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.42, 0.85]} />
           <meshStandardMaterial color="#E0F2FE" transparent opacity={isNight ? 0.18 : 0.42} depthWrite={false} />
         </mesh>
       </group>
 
-      {/* Secondary Traditional Fishing Boat in Outer Ocean */}
-      <group ref={fishingBoatRef} position={[-9.3, -0.27, 0]} scale={1.3}>
-        <mesh castShadow>
-          <boxGeometry args={[0.18, 0.09, 0.48]} />
-          <meshStandardMaterial color="#0284C7" roughness={0.55} />
-        </mesh>
-        <mesh position={[0, 0.22, 0]} castShadow>
-          <cylinderGeometry args={[0.012, 0.015, 0.36, 6]} />
-          <meshStandardMaterial color="#78350F" />
-        </mesh>
-        <mesh position={[0, 0.24, 0.04]} rotation={[0, Math.PI / 2, 0]} castShadow>
-          <coneGeometry args={[0.14, 0.26, 3]} />
-          <meshStandardMaterial color="#FEF3C7" roughness={0.55} />
-        </mesh>
-        <mesh position={[0, 0.12, 0.22]}>
-          <sphereGeometry args={[0.035, 8, 8]} />
-          <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={isWarmLit ? 1.6 : 0.3} />
-        </mesh>
+      {/* Secondary Traditional Fishing Boat (Jukung Cadik — perahu_nelayan.glb) in Outer Ocean */}
+      <group ref={fishingBoatRef} position={[-11.05, -0.27, 0]} scale={1.15}>
+        <SafeModel
+          fallback={
+            <mesh castShadow>
+              <boxGeometry args={[0.18, 0.09, 0.48]} />
+              <meshStandardMaterial color="#0284C7" roughness={0.55} />
+            </mesh>
+          }
+        >
+          <GlbJukung position={[0, -0.02, 0]} scale={1} />
+        </SafeModel>
       </group>
 
-      {/* Floating Nusantara Hot Air Balloons / Lampion Framing the Background */}
+      {/* Floating Nusantara Hot Air Balloons / Lampion Framing the Background (balon_udara.glb) */}
       <HotAirBalloon position={[-9.2, 3.6, -4.5]} color="#E11D48" stripeColor="#FACC15" phaseOffset={0} isWarmLit={isWarmLit} />
       <HotAirBalloon position={[9.5, 4.1, -3.2]} color="#0284C7" stripeColor="#FDE68A" phaseOffset={2.1} isWarmLit={isWarmLit} />
       <HotAirBalloon position={[-8.8, 3.9, 6.2]} color="#059669" stripeColor="#FACC15" phaseOffset={4.2} isWarmLit={isWarmLit} />
-      <HotAirBalloon position={[8.6, 3.5, 6.8]} color="#F97316" stripeColor="#FFFFFF" phaseOffset={1.3} isWarmLit={isWarmLit} />
+      <HotAirBalloon position={[8.6, 3.5, 6.8]} color="#F97316" stripeColor="#FEF08A" phaseOffset={1.3} isWarmLit={isWarmLit} />
 
-      {/* Circling Coastal Seabirds */}
+      {/* Circling Coastal Seabirds (GPU-Instanced Elang Laut Nusantara — burung_laut.glb) */}
       <group ref={birdsRef} position={[0, 4.2, 0]}>
-        {[0, 1.1, 2.5, 4.2].map((ang, idx) => (
-          <group
-            key={idx}
-            position={[Math.cos(ang) * (9.5 + idx * 0.6), (idx % 2) * 0.4, Math.sin(ang) * (9.5 + idx * 0.6)]}
-            rotation={[0, -ang, 0]}
-          >
-            <mesh position={[-0.12, 0.03, 0]} rotation={[0, 0, -0.35]}>
-              <boxGeometry args={[0.22, 0.02, 0.06]} />
-              <meshStandardMaterial color="#F8FAFC" />
-            </mesh>
-            <mesh position={[0.12, 0.03, 0]} rotation={[0, 0, 0.35]}>
-              <boxGeometry args={[0.22, 0.02, 0.06]} />
-              <meshStandardMaterial color="#F8FAFC" />
-            </mesh>
-          </group>
-        ))}
+        <SafeModel fallback={null}>
+          <GlbInstancedSeabirds angles={SEABIRD_ANGLES} scale={0.56} />
+        </SafeModel>
       </group>
 
       {/* Glowing Fireflies (Kunang-kunang) at Dusk & Night */}
@@ -946,120 +973,161 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
         <InstancedLotusLanterns isNight={isNight} isSunset={isSunset} />
       </group>
 
-      {/* Main Central Island (Java / Nusantara Heart) */}
-      <mesh position={[0, 0.14, 0]} receiveShadow castShadow>
-        <cylinderGeometry args={[2.35, 2.55, 0.24, 24]} />
-        <meshStandardMaterial color="#22C55E" roughness={0.8} />
-      </mesh>
-      {/* Sandy Shore Ring */}
-      <mesh position={[0, 0.06, 0]} receiveShadow>
-        <cylinderGeometry args={[2.55, 2.72, 0.1, 24]} />
-        <meshStandardMaterial color="#FDE68A" roughness={0.9} />
-      </mesh>
+      {/* Main Central Island (Java / Nusantara Heart — pulau_pusat_nusantara.glb) */}
+      <SafeModel
+        fallback={
+          <>
+            <mesh position={[0, 0.14, 0]} receiveShadow castShadow>
+              <cylinderGeometry args={[2.35, 2.55, 0.24, 24]} />
+              <meshStandardMaterial color="#22C55E" roughness={0.8} />
+            </mesh>
+            <mesh position={[0, 0.06, 0]} receiveShadow>
+              <cylinderGeometry args={[2.55, 2.72, 0.1, 24]} />
+              <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+            </mesh>
+          </>
+        }
+      >
+        <GlbLandmark
+          url={MODEL_URLS.pulauPusatNusantara}
+          position={[0, 0.04, 0]}
+          scale={1}
+          castShadow={false}
+          receiveShadow
+          isWarmLit={isWarmLit}
+          glowMaterialNames={['ParkLampGlow']}
+          dayEmissive={0.25}
+          warmEmissive={3.2}
+        />
+      </SafeModel>
 
-      {/* Circular Elevated Viaduct & Kereta Cepat Whoosh */}
+      {/* Circular Elevated Viaduct & Kereta Cepat Whoosh (kereta_whoosh.glb) */}
       <mesh position={[0, 0.25, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <ringGeometry args={[2.86, 3.06, 56]} />
         <meshStandardMaterial color="#94A3B8" roughness={0.5} metalness={0.25} />
       </mesh>
       <InstancedViaductPiers />
-      <group ref={trainRef} position={[2.96, 0.32, 0]}>
-        <mesh position={[0, 0, 0.24]} castShadow>
-          <boxGeometry args={[0.14, 0.12, 0.34]} />
-          <meshStandardMaterial color="#FFFFFF" roughness={0.3} />
-        </mesh>
-        <mesh position={[0, 0.02, 0.34]}>
-          <boxGeometry args={[0.15, 0.04, 0.16]} />
-          <meshStandardMaterial color="#DC2626" roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 0, 0.42]}>
-          <sphereGeometry args={[0.04, 8, 8]} />
-          <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={isWarmLit ? 1.5 : 0.6} />
-        </mesh>
-        <mesh position={[0, 0, -0.14]} castShadow>
-          <boxGeometry args={[0.13, 0.11, 0.32]} />
-          <meshStandardMaterial color="#F8FAFC" roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 0, -0.5]} castShadow>
-          <boxGeometry args={[0.13, 0.11, 0.3]} />
-          <meshStandardMaterial color="#EF4444" roughness={0.35} />
-        </mesh>
+      <group ref={trainRef} position={[2.96, 0.26, 0]}>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.06, 0]} castShadow>
+              <boxGeometry args={[0.14, 0.12, 0.9]} />
+              <meshStandardMaterial color="#FFFFFF" roughness={0.3} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.whoosh}
+            position={[0, 0, 0]}
+            rotation={[0, Math.PI, 0]}
+            scale={0.78}
+            castShadow={!isEco}
+            receiveShadow={false}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['WhooshHeadlight', 'WhooshCabinWin', 'WhooshTaillight']}
+            dayEmissive={0.9}
+            warmEmissive={2.8}
+          />
+        </SafeModel>
       </group>
 
-      {/* Stylized MONAS Monument in North Central Plaza (clear of Dice3D at z=1.15!) */}
+      {/* Monumen Nasional MONAS in North Central Plaza (monas.glb, clear of Dice3D at z=1.15!) */}
       <group position={[0, 0.26, -0.95]}>
-        <mesh position={[0, 0.08, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.1, 0.16, 1.1]} />
-          <meshStandardMaterial color="#E2E8F0" roughness={0.5} />
-        </mesh>
-        <mesh position={[0, 0.28, 0]} castShadow>
-          <cylinderGeometry args={[0.45, 0.26, 0.28, 4]} />
-          <meshStandardMaterial color="#F8FAFC" roughness={0.4} />
-        </mesh>
-        <mesh position={[0, 1.05, 0]} castShadow>
-          <cylinderGeometry args={[0.1, 0.18, 1.35, 4]} />
-          <meshStandardMaterial color="#FFFFFF" roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 1.72, 0]} castShadow>
-          <boxGeometry args={[0.3, 0.08, 0.3]} />
-          <meshStandardMaterial color="#CBD5E1" roughness={0.4} />
-        </mesh>
-        <mesh ref={flameRef} position={[0, 1.96, 0]} castShadow>
-          <coneGeometry args={[0.12, 0.38, 8]} />
-          <meshStandardMaterial
-            color="#FACC15"
-            emissive="#F59E0B"
-            emissiveIntensity={isNight ? 1.25 : 0.55}
-            metalness={0.7}
-            roughness={0.2}
+        <SafeModel
+          fallback={
+            <mesh position={[0, 1.0, 0]} castShadow>
+              <cylinderGeometry args={[0.12, 0.2, 1.8, 4]} />
+              <meshStandardMaterial color="#FFFFFF" roughness={0.35} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.monas}
+            position={[0, 0, 0]}
+            scale={0.92}
+            castShadow={!isEco}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['MonasUplight', 'MonasGoldFlame']}
+            dayEmissive={0.85}
+            warmEmissive={2.8}
           />
-        </mesh>
+        </SafeModel>
         {isNight && <pointLight position={[0, 0.8, 0]} intensity={1.0} color="#FDE68A" distance={4.5} />}
       </group>
 
-      {/* Candi Borobudur (Northwest Island) */}
+      {/* Candi Borobudur (Northwest Island — candi_borobudur.glb) */}
       <group position={[-3.0, 0.1, -2.75]}>
-        <mesh position={[0, 0, 0]} receiveShadow>
-          <cylinderGeometry args={[0.8, 0.94, 0.16, 14]} />
-          <meshStandardMaterial color="#4ADE80" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 0.18, 0]} castShadow>
-          <boxGeometry args={[0.96, 0.18, 0.96]} />
-          <meshStandardMaterial color="#78716C" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 0.34, 0]} castShadow>
-          <boxGeometry args={[0.7, 0.16, 0.7]} />
-          <meshStandardMaterial color="#57534E" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 0.48, 0]} castShadow>
-          <cylinderGeometry args={[0.24, 0.3, 0.14, 12]} />
-          <meshStandardMaterial color="#78716C" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 0.68, 0]} castShadow>
-          <coneGeometry args={[0.15, 0.32, 10]} />
-          <meshStandardMaterial
-            color="#44403C"
-            emissive={isWarmLit ? '#F59E0B' : '#000000'}
-            emissiveIntensity={isWarmLit ? 0.3 : 0}
-            roughness={0.8}
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0, 0]} receiveShadow>
+              <cylinderGeometry args={[0.8, 0.94, 0.16, 14]} />
+              <meshStandardMaterial color="#4ADE80" roughness={0.85} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauPantaiPasir}
+            position={[0, -0.05, 0]}
+            rotation={[0, 0.5, 0]}
+            scale={0.96}
+            castShadow={false}
           />
-        </mesh>
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.25, 0]} castShadow>
+              <boxGeometry args={[0.9, 0.35, 0.9]} />
+              <meshStandardMaterial color="#78716C" roughness={0.85} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.borobudur}
+            position={[0, 0.075, 0]}
+            scale={0.82}
+            castShadow={!isEco}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['TempleGlow']}
+            dayEmissive={0.4}
+            warmEmissive={2.6}
+          />
+        </SafeModel>
       </group>
 
-      {/* Gunung Berapi Nusantara (Bromo / Merapi) on Northeast Island */}
+      {/* Gunung Berapi Nusantara (Bromo / Merapi — gunung_berapi.glb) on Northeast Island */}
       <group position={[3.0, 0.1, -2.75]}>
-        <mesh receiveShadow>
-          <cylinderGeometry args={[0.78, 0.92, 0.16, 14]} />
-          <meshStandardMaterial color="#22C55E" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 0.45, 0]} castShadow>
-          <coneGeometry args={[0.65, 0.85, 10]} />
-          <meshStandardMaterial color="#57534E" roughness={0.9} />
-        </mesh>
-        <mesh position={[0, 0.82, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[0.15, 12]} />
-          <meshStandardMaterial color="#F97316" emissive="#EA580C" emissiveIntensity={isNight ? 1.5 : 0.75} />
-        </mesh>
+        <SafeModel
+          fallback={
+            <mesh receiveShadow>
+              <cylinderGeometry args={[0.78, 0.92, 0.16, 14]} />
+              <meshStandardMaterial color="#22C55E" roughness={0.85} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauTebingSavana}
+            position={[0, -0.07, 0]}
+            rotation={[0, 1.9, 0]}
+            scale={0.95}
+            castShadow={false}
+          />
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <>
+              <mesh position={[0, 0.45, 0]} castShadow>
+                <coneGeometry args={[0.65, 0.85, 10]} />
+                <meshStandardMaterial color="#57534E" roughness={0.9} />
+              </mesh>
+              <mesh position={[0, 0.82, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <circleGeometry args={[0.15, 12]} />
+                <meshStandardMaterial color="#F97316" emissive="#EA580C" emissiveIntensity={isNight ? 1.5 : 0.75} />
+              </mesh>
+            </>
+          }
+        >
+          <GlbVolcano position={[0, 0.04, 0]} scale={0.54} isWarmLit={isWarmLit} castShadow={!isEco} />
+        </SafeModel>
         <mesh ref={smoke1Ref} position={[0, 0.95, 0]}>
           <sphereGeometry args={[0.12, 8, 8]} />
           <meshStandardMaterial color="#E2E8F0" transparent opacity={0.62} roughness={1} />
@@ -1074,123 +1142,113 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
         </mesh>
       </group>
 
-      {/* Jembatan Merah Kabel (Elevated Cable-Stayed Arch clear above Whoosh train!) */}
-      <group position={[1.72, 0.56, 1.58]} rotation={[0, -Math.PI / 4.2, 0]}>
-        <mesh position={[0, 0, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.06, 1.68]} />
-          <meshStandardMaterial color="#64748B" roughness={0.55} />
-        </mesh>
-        {/* Bridge Abutment Piers grounded outside viaduct */}
-        {[-0.78, 0.78].map((az, idx) => (
-          <mesh key={idx} position={[0, -0.26, az]} castShadow>
-            <boxGeometry args={[0.22, 0.5, 0.14]} />
-            <meshStandardMaterial color="#475569" roughness={0.7} />
-          </mesh>
-        ))}
-        {/* Twin Red Towers + Golden Cable Stays */}
-        {[-0.36, 0.36].map((pz, idx) => (
-          <group key={idx} position={[0, 0.34, pz]}>
-            <mesh castShadow>
-              <boxGeometry args={[0.28, 0.68, 0.08]} />
-              <meshStandardMaterial
-                color="#DC2626"
-                emissive={isWarmLit ? '#EF4444' : '#000000'}
-                emissiveIntensity={isWarmLit ? 0.55 : 0}
-                roughness={0.4}
-              />
+      {/* Jembatan Merah Kabel (jembatan_merah.glb — Elevated Cable-Stayed Arch clear above Whoosh train!) */}
+      <group position={[1.72, 0.05, 1.58]} rotation={[0, -Math.PI / 4.2, 0]}>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.51, 0]} castShadow>
+              <boxGeometry args={[0.26, 0.06, 1.68]} />
+              <meshStandardMaterial color="#64748B" roughness={0.55} />
             </mesh>
-            <mesh position={[0, -0.14, pz < 0 ? -0.24 : 0.24]} rotation={[pz < 0 ? 0.68 : -0.68, 0, 0]}>
-              <cylinderGeometry args={[0.009, 0.009, 0.55, 5]} />
-              <meshStandardMaterial color="#FACC15" metalness={0.6} />
-            </mesh>
-            <mesh position={[0, 0.36, 0]}>
-              <sphereGeometry args={[0.055, 8, 8]} />
-              <meshStandardMaterial
-                color="#FDE047"
-                emissive="#FACC15"
-                emissiveIntensity={isWarmLit ? 1.2 : 0.3}
-              />
-            </mesh>
-          </group>
-        ))}
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.jembatanMerah}
+            position={[0, 0, 0]}
+            scale={1.06}
+            castShadow={!isEco}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['BridgeLamp']}
+            dayEmissive={0.5}
+            warmEmissive={3.2}
+          />
+        </SafeModel>
       </group>
 
-      {/* Modern Jakarta SCBD Skyline (Southeast Island) */}
+      {/* Modern Jakarta SCBD Skyline (Southeast Island — kota_scbd.glb) */}
       <group position={[3.0, 0.1, 2.75]}>
-        <mesh position={[0, 0, 0]} receiveShadow>
-          <cylinderGeometry args={[0.8, 0.94, 0.16, 14]} />
-          <meshStandardMaterial color="#34D399" roughness={0.85} />
-        </mesh>
-        <mesh position={[-0.24, 0.55, -0.15]} castShadow>
-          <boxGeometry args={[0.3, 0.95, 0.3]} />
-          <meshStandardMaterial
-            color="#38BDF8"
-            emissive={isWarmLit ? '#0284C7' : '#000000'}
-            emissiveIntensity={isNight ? 0.8 : isWarmLit ? 0.35 : 0}
-            metalness={0.5}
-            roughness={0.25}
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0, 0]} receiveShadow>
+              <cylinderGeometry args={[0.8, 0.94, 0.16, 14]} />
+              <meshStandardMaterial color="#34D399" roughness={0.85} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauPantaiPasir}
+            position={[0, -0.05, 0]}
+            rotation={[0, 3.1, 0]}
+            scale={0.96}
+            castShadow={false}
           />
-        </mesh>
-        {/* Rooftop Spire */}
-        <mesh position={[-0.24, 1.15, -0.15]}>
-          <cylinderGeometry args={[0.012, 0.02, 0.26, 6]} />
-          <meshStandardMaterial color="#E2E8F0" emissive={isNight ? '#EF4444' : '#000000'} emissiveIntensity={0.8} />
-        </mesh>
-        <mesh position={[0.18, 0.42, 0.15]} castShadow>
-          <boxGeometry args={[0.32, 0.7, 0.28]} />
-          <meshStandardMaterial
-            color="#0EA5E9"
-            emissive={isWarmLit ? '#FACC15' : '#000000'}
-            emissiveIntensity={isNight ? 0.6 : isWarmLit ? 0.28 : 0}
-            metalness={0.45}
-            roughness={0.3}
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.48, 0]} castShadow>
+              <boxGeometry args={[0.45, 0.85, 0.45]} />
+              <meshStandardMaterial color="#38BDF8" roughness={0.25} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.kotaScbd}
+            position={[0, 0.08, 0]}
+            scale={0.86}
+            castShadow={!isEco}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['LobbyGlow', 'SCBDGlass', 'SCBDBeacon']}
+            dayEmissive={0.35}
+            warmEmissive={2.2}
           />
-        </mesh>
-        <mesh position={[0.24, 0.28, -0.24]} castShadow>
-          <boxGeometry args={[0.24, 0.42, 0.24]} />
-          <meshStandardMaterial
-            color="#F59E0B"
-            emissive={isWarmLit ? '#F59E0B' : '#000000'}
-            emissiveIntensity={isNight ? 0.65 : 0}
-            roughness={0.4}
-          />
-        </mesh>
+        </SafeModel>
       </group>
 
-      {/* Rumah Gadang / Joglo Adat (Southwest Island) */}
+      {/* Rumah Gadang Minang (Southwest Island — rumah_gadang.glb) */}
       <group position={[-3.0, 0.1, 2.75]}>
-        <mesh receiveShadow>
-          <cylinderGeometry args={[0.78, 0.92, 0.16, 14]} />
-          <meshStandardMaterial color="#4ADE80" roughness={0.85} />
-        </mesh>
-        <mesh position={[-0.08, 0.22, 0]} castShadow>
-          <boxGeometry args={[0.52, 0.28, 0.4]} />
-          <meshStandardMaterial color="#92400E" roughness={0.7} />
-        </mesh>
-        <mesh position={[-0.08, 0.23, 0.205]}>
-          <planeGeometry args={[0.3, 0.12]} />
-          <meshStandardMaterial
-            color="#FEF08A"
-            emissive="#FACC15"
-            emissiveIntensity={isWarmLit ? 1.1 : 0.25}
+        <SafeModel
+          fallback={
+            <mesh receiveShadow>
+              <cylinderGeometry args={[0.78, 0.92, 0.16, 14]} />
+              <meshStandardMaterial color="#4ADE80" roughness={0.85} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.pulauPantaiPasir}
+            position={[0, -0.05, 0]}
+            rotation={[0, 4.4, 0]}
+            scale={0.95}
+            castShadow={false}
           />
-        </mesh>
-        <mesh position={[-0.08, 0.45, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-          <coneGeometry args={[0.4, 0.24, 4]} />
-          <meshStandardMaterial color="#78350F" roughness={0.65} />
-        </mesh>
-        <mesh position={[-0.32, 0.5, 0]} rotation={[0, 0, 0.35]} castShadow>
-          <coneGeometry args={[0.095, 0.24, 4]} />
-          <meshStandardMaterial color="#D97706" roughness={0.5} />
-        </mesh>
-        <mesh position={[0.16, 0.5, 0]} rotation={[0, 0, -0.35]} castShadow>
-          <coneGeometry args={[0.095, 0.24, 4]} />
-          <meshStandardMaterial color="#D97706" roughness={0.5} />
-        </mesh>
+        </SafeModel>
+        <SafeModel
+          fallback={
+            <mesh position={[-0.08, 0.28, 0]} castShadow>
+              <boxGeometry args={[0.52, 0.28, 0.4]} />
+              <meshStandardMaterial color="#92400E" roughness={0.7} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.rumahGadang}
+            position={[-0.12, 0.08, -0.04]}
+            rotation={[0, Math.PI * 0.85, 0]}
+            scale={0.56}
+            castShadow={!isEco}
+            isWarmLit={isWarmLit}
+            glowMaterialNames={['GadangWinGlow']}
+            dayEmissive={0.5}
+            warmEmissive={2.8}
+          />
+        </SafeModel>
       </group>
 
-      {/* Instanced Palm Trees across all Nusantara islands (2 draw calls total) */}
-      <InstancedPalmTrees />
+      {/* GPU-Instanced PBR Palm Trees (Inner 5 cast shadows on High; Outer 13 skip shadow pass) */}
+      <SafeModel fallback={<InstancedPalmTrees />}>
+        <GlbInstancedPalms trees={INNER_PALM_TREES} scaleFactor={0.68} castShadow={!isEco} receiveShadow={!isEco} />
+        <GlbInstancedPalms trees={OUTER_PALM_TREES} scaleFactor={0.68} castShadow={false} receiveShadow={false} />
+      </SafeModel>
 
       {/* 3D Dana Umum & Kesempatan Card Decks (West & East Harbor Platforms) */}
       <group position={[-3.75, 0.12, 0]} rotation={[0, Math.PI / 2, 0]}>
@@ -1230,9 +1288,11 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({ timeOfDay }: { 
         </mesh>
       </group>
 
-      {/* Drifting Stylized Clouds high in the Nusantara Sky */}
+      {/* Drifting Stylized Cumulus Clouds high in the Nusantara Sky (awan_nusantara.glb — 1 instanced DC) */}
       <group ref={cloudsRef} position={[0, 4.6, 0]}>
-        <InstancedClouds isNight={isNight} />
+        <SafeModel fallback={<InstancedClouds isNight={isNight} />}>
+          <GlbInstancedClouds clouds={SKY_CLOUDS} isNight={isNight} />
+        </SafeModel>
       </group>
     </group>
   );

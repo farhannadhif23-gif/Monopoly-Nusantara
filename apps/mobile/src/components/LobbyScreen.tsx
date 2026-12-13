@@ -236,7 +236,14 @@ export function LobbyScreen() {
                         <div>
                           <span className="font-mono font-bold text-amber-300">{r.code}</span>
                           <span className="text-slate-400 ml-2">
-                            {r.mode === 'quick' ? 'Quick' : 'Klasik'} • {count}/{r.maxPlayers} pemain
+                            {r.mode === 'oligarki'
+                              ? '🏛️ Oligarki'
+                              : r.mode === 'express_party'
+                                ? 'Express'
+                                : r.mode === 'quick'
+                                  ? 'Quick'
+                                  : 'Klasik'}{' '}
+                            • {count}/{r.maxPlayers} pemain
                             {r.hostName ? ` • ${r.hostName}` : ''}
                           </span>
                         </div>
@@ -348,35 +355,62 @@ export function LobbyScreen() {
         {/* Mode Selection */}
         <div className="bg-[#132623] border border-white/10 rounded-2xl p-4 space-y-3 shadow-lg">
           <div className="text-xs uppercase tracking-wider text-amber-200/80 font-semibold">Mode Permainan</div>
-          <div className={`grid gap-2.5 ${playType === 'party_local' ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
+          <div className={`grid gap-2.5 ${playType === 'party_local' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'}`}>
             {(
               playType === 'party_local'
                 ? ([
+                    ['oligarki', '🏛️ Mode Oligarki (BRUTAL)', 'Lobi Gelap, Mafia Tanah, Meteran Korupsi, OTT, Koalisi & Pecah Kongsi!'],
                     ['express_party', 'Express Party (15 Mnt)', '3 properti awal, 12 ronde / 15 mnt, menang via Aset'],
                     ['quick', 'Quick Mode', '3 properti awal, 3 rumah = Hotel, selesai 1 bangkrut'],
                     ['classic', 'Mode Klasik', 'Mulai dari nol sampai 1 taipan terakhir'],
                   ] as const)
                 : ([
+                    ['oligarki', '🏛️ Mode Oligarki (BRUTAL)', 'Perang Anggaran: Lobi Gelap, Mafia Tanah, OTT, Utang & Pecah Kongsi!'],
                     ['classic', 'Mode Klasik', 'Aturan penuh sampai 1 pemenang terakhir'],
                     ['quick', 'Quick Mode (15-20 mnt)', '3 properti awal gratis, 3 rumah = Hotel'],
                   ] as const)
-            ).map(([m, title, sub]) => (
-              <button
-                key={m}
-                type="button"
-                disabled={!isHost}
-                onClick={() => handleModeChange(m)}
-                className={`p-3 rounded-xl border text-left transition ${
-                  activeMode === m
-                    ? 'bg-amber-400/15 border-amber-400 text-white'
-                    : 'bg-[#0C1917]/65 border-white/10 text-slate-300 hover:bg-[#19332F]'
-                }`}
-              >
-                <div className="font-bold text-sm">{title}</div>
-                <div className="text-[11px] text-emerald-100/70 mt-0.5">{sub}</div>
-              </button>
-            ))}
+            ).map(([m, title, sub]) => {
+              const isOligarki = m === 'oligarki';
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={!isHost}
+                  onClick={() => handleModeChange(m)}
+                  className={`p-3 rounded-xl border text-left transition relative ${
+                    activeMode === m
+                      ? isOligarki
+                        ? 'bg-gradient-to-br from-rose-950/90 via-[#3B1D0E]/90 to-amber-950/80 border-rose-400 text-white shadow-lg shadow-rose-950/40 ring-1 ring-amber-400/40'
+                        : 'bg-amber-400/15 border-amber-400 text-white'
+                      : isOligarki
+                        ? 'bg-[#1D1214]/75 border-rose-400/35 text-rose-100 hover:bg-rose-950/50'
+                        : 'bg-[#0C1917]/65 border-white/10 text-slate-300 hover:bg-[#19332F]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className={`font-bold text-sm ${isOligarki ? 'text-amber-300' : ''}`}>{title}</div>
+                    {isOligarki && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-500/30 border border-rose-400/60 text-[9px] font-extrabold text-rose-200 uppercase shrink-0">
+                        BARU
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-emerald-100/75 mt-0.5 leading-snug">{sub}</div>
+                </button>
+              );
+            })}
           </div>
+          {activeMode === 'oligarki' && (
+            <div className="rounded-xl bg-rose-950/45 border border-rose-400/35 px-3 py-2 text-[11px] text-amber-100/90 leading-relaxed">
+              <strong className="text-rose-300">Peringatan Satir:</strong> Modal Rp 15 jt + 2 tanah awal, 3 Rumah = Hotel,
+              Inflasi APBN naik tiap 3 ronde, <strong className="text-amber-300">Sertifikat Ganda (1.6×)</strong>,{' '}
+              <strong className="text-amber-300">5 Trik Lobi Gelap</strong>,{' '}
+              <strong className="text-amber-300">Dana Talangan (+25%)</strong>,{' '}
+              <strong className="text-amber-300">Meteran Korupsi &amp; OTT</strong>,{' '}
+              <strong className="text-amber-300">Koalisi &amp; Pecah Kongsi</strong>, dan{' '}
+              <strong className="text-amber-300">Taruhan Netizen</strong>.
+            </div>
+          )}
         </div>
 
         {/* Mode 1 HP 4 Orang (Tabletop Landscape) Setup */}

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { TOKEN_DEFS, type GameState, type PlayerState, type TokenId } from '@monopoli/shared';
+import type { GameState, PlayerState, TokenId } from '@monopoli/shared';
 import { getTokenSlotPosition } from './boardLayout';
 import { liveTokenPositions } from './liveTokenPos';
 import { sfx } from '../audio/sfx';
 import { getFastForwardSeq } from './sceneEffects';
 import { useGameStore, type MoveLeg, type PendingMoveBatch } from '../store/gameStore';
+import { GlbLandmark, GlbPinisi, MODEL_URLS, SafeModel } from './glbModels';
 
 function normalizeAngle(a: number): number {
   const twoPi = Math.PI * 2;
@@ -16,338 +17,163 @@ function normalizeAngle(a: number): number {
   return r;
 }
 
-function StylizedTokenMesh({ token, color }: { token: TokenId; color: string }) {
-  const def = TOKEN_DEFS.find((t) => t.id === token) ?? TOKEN_DEFS[0];
-
+function StylizedTokenMesh({ token }: { token: TokenId }) {
   switch (token) {
     case 'bajaj':
       return (
-        <group>
-          {/* Main Orange Body */}
-          <mesh position={[0, 0.16, -0.02]} castShadow>
-            <boxGeometry args={[0.28, 0.18, 0.36]} />
-            <meshStandardMaterial color={def.color} roughness={0.35} metalness={0.2} />
-          </mesh>
-          {/* Side Windows */}
-          <mesh position={[0, 0.28, -0.03]}>
-            <boxGeometry args={[0.27, 0.08, 0.21]} />
-            <meshStandardMaterial color="#BAE6FD" roughness={0.15} metalness={0.3} />
-          </mesh>
-          {/* Curved Cabin Roof */}
-          <mesh position={[0, 0.34, -0.04]} castShadow>
-            <boxGeometry args={[0.28, 0.05, 0.28]} />
-            <meshStandardMaterial color="#1E293B" roughness={0.45} />
-          </mesh>
-          {/* Front Shield & Glowing Headlight */}
-          <mesh position={[0, 0.2, 0.17]} castShadow>
-            <boxGeometry args={[0.16, 0.15, 0.06]} />
-            <meshStandardMaterial color={def.color} roughness={0.35} />
-          </mesh>
-          <mesh position={[0, 0.28, 0.17]}>
-            <boxGeometry args={[0.14, 0.08, 0.03]} />
-            <meshStandardMaterial color="#E0F2FE" roughness={0.15} />
-          </mesh>
-          <mesh position={[0, 0.2, 0.21]}>
-            <sphereGeometry args={[0.042, 10, 10]} />
-            <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={0.95} />
-          </mesh>
-          {/* Bumper */}
-          <mesh position={[0, 0.11, 0.2]}>
-            <boxGeometry args={[0.22, 0.03, 0.04]} />
-            <meshStandardMaterial color="#CBD5E1" metalness={0.7} roughness={0.25} />
-          </mesh>
-          {/* 3 Wheels with Gold Hubs */}
-          {[
-            [0, 0.08, 0.16],
-            [-0.15, 0.08, -0.12],
-            [0.15, 0.08, -0.12],
-          ].map(([wx, wy, wz], i) => (
-            <group key={i} position={[wx, wy, wz]} rotation={[0, 0, Math.PI / 2]}>
-              <mesh castShadow>
-                <cylinderGeometry args={[0.068, 0.068, 0.05, 12]} />
-                <meshStandardMaterial color="#0F172A" roughness={0.8} />
-              </mesh>
-              <mesh>
-                <cylinderGeometry args={[0.032, 0.032, 0.056, 10]} />
-                <meshStandardMaterial color="#FACC15" metalness={0.6} roughness={0.3} />
-              </mesh>
-            </group>
-          ))}
-        </group>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.16, 0]} castShadow>
+              <boxGeometry args={[0.28, 0.18, 0.36]} />
+              <meshStandardMaterial color="#F97316" roughness={0.35} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.tokenBajaj}
+            position={[0, 0.055, 0]}
+            rotation={[0, Math.PI, 0]}
+            scale={0.95}
+            receiveShadow={false}
+            isWarmLit
+            glowMaterialNames={['BajajHead']}
+            warmEmissive={2.0}
+          />
+        </SafeModel>
       );
     case 'komodo':
       return (
-        <group>
-          {/* Scaly Torso */}
-          <mesh position={[0, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <capsuleGeometry args={[0.095, 0.22, 4, 10]} />
-            <meshStandardMaterial color="#10B981" roughness={0.48} />
-          </mesh>
-          {/* Dorsal Spines */}
-          {[-0.08, 0, 0.08].map((sz, i) => (
-            <mesh key={i} position={[0, 0.24, sz]} castShadow>
-              <coneGeometry args={[0.024, 0.06, 4]} />
-              <meshStandardMaterial color="#047857" roughness={0.5} />
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <capsuleGeometry args={[0.095, 0.22, 4, 10]} />
+              <meshStandardMaterial color="#10B981" roughness={0.48} />
             </mesh>
-          ))}
-          {/* 4 Angled Legs */}
-          {[
-            [-0.1, 0.08, 0.1],
-            [0.1, 0.08, 0.1],
-            [-0.1, 0.08, -0.1],
-            [0.1, 0.08, -0.1],
-          ].map(([lx, ly, lz], i) => (
-            <mesh key={i} position={[lx, ly, lz]} rotation={[0, 0, lx < 0 ? 0.4 : -0.4]} castShadow>
-              <cylinderGeometry args={[0.025, 0.03, 0.12, 6]} />
-              <meshStandardMaterial color="#047857" roughness={0.6} />
-            </mesh>
-          ))}
-          {/* Raised Head, Eyes & Snout */}
-          <mesh position={[0, 0.2, 0.19]} castShadow>
-            <boxGeometry args={[0.12, 0.1, 0.16]} />
-            <meshStandardMaterial color="#059669" roughness={0.48} />
-          </mesh>
-          {[-0.05, 0.05].map((ex, i) => (
-            <mesh key={i} position={[ex, 0.23, 0.22]}>
-              <sphereGeometry args={[0.02, 8, 8]} />
-              <meshStandardMaterial color="#FACC15" emissive="#F59E0B" emissiveIntensity={0.35} />
-            </mesh>
-          ))}
-          {/* Red Forked Tongue */}
-          <mesh position={[0, 0.18, 0.3]}>
-            <boxGeometry args={[0.03, 0.015, 0.09]} />
-            <meshStandardMaterial color="#EF4444" />
-          </mesh>
-          {/* Long Tapering Tail */}
-          <mesh position={[0, 0.11, -0.23]} rotation={[-Math.PI / 2.2, 0, 0]} castShadow>
-            <coneGeometry args={[0.062, 0.28, 6]} />
-            <meshStandardMaterial color="#059669" roughness={0.55} />
-          </mesh>
-        </group>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.komodo}
+            position={[0, 0.01, 0]}
+            rotation={[0, Math.PI, 0]}
+            scale={0.42}
+            receiveShadow={false}
+            hideNodeNames={['KomodoPedestal']}
+          />
+        </SafeModel>
       );
     case 'pinisi':
       return (
-        <group>
-          {/* Teak Hull + Gold Trim */}
-          <mesh position={[0, 0.1, 0]} castShadow>
-            <boxGeometry args={[0.2, 0.11, 0.44]} />
-            <meshStandardMaterial color="#92400E" roughness={0.6} />
-          </mesh>
-          <mesh position={[0, 0.16, -0.14]} castShadow>
-            <boxGeometry args={[0.17, 0.05, 0.13]} />
-            <meshStandardMaterial color="#B45309" roughness={0.55} />
-          </mesh>
-          {/* Bowsprit */}
-          <mesh position={[0, 0.16, 0.26]} rotation={[0.45, 0, 0]} castShadow>
-            <cylinderGeometry args={[0.012, 0.018, 0.2, 6]} />
-            <meshStandardMaterial color="#78350F" />
-          </mesh>
-          {/* Two Masts & Layered White Sails */}
-          <mesh position={[0, 0.29, 0.08]} castShadow>
-            <cylinderGeometry args={[0.014, 0.016, 0.38, 6]} />
-            <meshStandardMaterial color="#78350F" />
-          </mesh>
-          <mesh position={[0, 0.26, -0.1]} castShadow>
-            <cylinderGeometry args={[0.012, 0.015, 0.32, 6]} />
-            <meshStandardMaterial color="#78350F" />
-          </mesh>
-          <mesh position={[0, 0.33, 0.09]} rotation={[0, Math.PI / 2, 0]} castShadow>
-            <coneGeometry args={[0.14, 0.28, 3]} />
-            <meshStandardMaterial color="#FFFFFF" roughness={0.45} />
-          </mesh>
-          <mesh position={[0, 0.28, -0.09]} rotation={[0, Math.PI / 2, 0]} castShadow>
-            <coneGeometry args={[0.11, 0.22, 3]} />
-            <meshStandardMaterial color="#F8FAFC" roughness={0.45} />
-          </mesh>
-          <mesh position={[0, 0.23, 0.2]} rotation={[0.2, Math.PI / 2, 0]}>
-            <coneGeometry args={[0.07, 0.16, 3]} />
-            <meshStandardMaterial color="#FEF3C7" roughness={0.45} />
-          </mesh>
-          {/* Red-White Mast Pennant */}
-          <mesh position={[0, 0.48, 0.06]}>
-            <boxGeometry args={[0.01, 0.035, 0.07]} />
-            <meshStandardMaterial color="#DC2626" />
-          </mesh>
-        </group>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.1, 0]} castShadow>
+              <boxGeometry args={[0.2, 0.11, 0.44]} />
+              <meshStandardMaterial color="#92400E" roughness={0.6} />
+            </mesh>
+          }
+        >
+          <GlbPinisi position={[0, 0.055, -0.04]} scale={0.36} receiveShadow={false} />
+        </SafeModel>
       );
     case 'garuda':
       return (
-        <group>
-          {/* Golden Body & Chest */}
-          <mesh position={[0, 0.22, 0]} castShadow>
-            <octahedronGeometry args={[0.15, 0]} />
-            <meshStandardMaterial color="#EAB308" metalness={0.68} roughness={0.22} />
-          </mesh>
-          {/* Red-White Shield Emblem on Chest */}
-          <mesh position={[0, 0.21, 0.13]}>
-            <boxGeometry args={[0.1, 0.1, 0.03]} />
-            <meshStandardMaterial color="#DC2626" roughness={0.3} />
-          </mesh>
-          {/* Crowned Head + Crest */}
-          <mesh position={[0, 0.39, 0.05]} castShadow>
-            <sphereGeometry args={[0.075, 10, 10]} />
-            <meshStandardMaterial color="#FACC15" metalness={0.68} roughness={0.22} />
-          </mesh>
-          <mesh position={[0, 0.47, 0.03]} castShadow>
-            <coneGeometry args={[0.04, 0.09, 5]} />
-            <meshStandardMaterial color="#FEF08A" metalness={0.75} roughness={0.2} />
-          </mesh>
-          <mesh position={[0, 0.38, 0.13]} rotation={[Math.PI / 2, 0, 0]}>
-            <coneGeometry args={[0.025, 0.07, 4]} />
-            <meshStandardMaterial color="#F97316" roughness={0.35} />
-          </mesh>
-          {/* Multi-Tiered Spread Wings */}
-          <mesh position={[0, 0.26, -0.02]} rotation={[0, 0, 0.25]} castShadow>
-            <boxGeometry args={[0.5, 0.055, 0.12]} />
-            <meshStandardMaterial color="#F59E0B" metalness={0.62} roughness={0.28} />
-          </mesh>
-          <mesh position={[0, 0.2, -0.02]} rotation={[0, 0, -0.2]} castShadow>
-            <boxGeometry args={[0.4, 0.045, 0.1]} />
-            <meshStandardMaterial color="#D97706" metalness={0.62} roughness={0.28} />
-          </mesh>
-          {/* Tail Feathers */}
-          <mesh position={[0, 0.11, -0.1]} rotation={[-0.35, 0, 0]} castShadow>
-            <coneGeometry args={[0.09, 0.15, 5]} />
-            <meshStandardMaterial color="#B45309" metalness={0.5} roughness={0.35} />
-          </mesh>
-        </group>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.22, 0]} castShadow>
+              <octahedronGeometry args={[0.15, 0]} />
+              <meshStandardMaterial color="#EAB308" metalness={0.68} roughness={0.22} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.tokenGaruda}
+            position={[0, 0.055, 0]}
+            rotation={[0, Math.PI, 0]}
+            scale={0.96}
+            receiveShadow={false}
+          />
+        </SafeModel>
       );
     case 'monas':
       return (
-        <group>
-          <mesh position={[0, 0.08, 0]} castShadow>
-            <boxGeometry args={[0.32, 0.1, 0.32]} />
-            <meshStandardMaterial color="#E2E8F0" roughness={0.45} />
-          </mesh>
-          <mesh position={[0, 0.17, 0]} castShadow>
-            <cylinderGeometry args={[0.16, 0.1, 0.09, 4]} />
-            <meshStandardMaterial color="#F8FAFC" roughness={0.38} />
-          </mesh>
-          <mesh position={[0, 0.42, 0]} castShadow>
-            <cylinderGeometry args={[0.04, 0.085, 0.44, 4]} />
-            <meshStandardMaterial color="#FFFFFF" roughness={0.32} />
-          </mesh>
-          <mesh position={[0, 0.65, 0]} castShadow>
-            <boxGeometry args={[0.13, 0.045, 0.13]} />
-            <meshStandardMaterial color="#CBD5E1" roughness={0.38} />
-          </mesh>
-          <mesh position={[0, 0.75, 0]} castShadow>
-            <coneGeometry args={[0.058, 0.15, 8]} />
-            <meshStandardMaterial
-              color="#FACC15"
-              emissive="#F59E0B"
-              emissiveIntensity={0.65}
-              metalness={0.75}
-              roughness={0.2}
-            />
-          </mesh>
-        </group>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.42, 0]} castShadow>
+              <cylinderGeometry args={[0.04, 0.085, 0.44, 4]} />
+              <meshStandardMaterial color="#FFFFFF" roughness={0.32} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.monas}
+            position={[0, 0.055, 0]}
+            scale={0.28}
+            receiveShadow={false}
+          />
+        </SafeModel>
       );
     case 'wayang':
       return (
-        <group>
-          <mesh position={[0, 0.08, 0]} castShadow>
-            <boxGeometry args={[0.26, 0.06, 0.1]} />
-            <meshStandardMaterial color="#78350F" roughness={0.6} />
-          </mesh>
-          <mesh position={[0, 0.31, 0]} castShadow>
-            <coneGeometry args={[0.2, 0.45, 4]} />
-            <meshStandardMaterial color="#B45309" metalness={0.6} roughness={0.3} />
-          </mesh>
-          {/* Gold Border & Relief Diamond */}
-          <mesh position={[0, 0.25, 0.08]} rotation={[0, 0, Math.PI / 4]}>
-            <boxGeometry args={[0.13, 0.13, 0.04]} />
-            <meshStandardMaterial color="#FDE68A" emissive="#F59E0B" emissiveIntensity={0.35} metalness={0.75} />
-          </mesh>
-          <mesh position={[0, 0.49, 0]}>
-            <sphereGeometry args={[0.036, 8, 8]} />
-            <meshStandardMaterial color="#FACC15" metalness={0.75} roughness={0.2} />
-          </mesh>
-        </group>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.31, 0]} castShadow>
+              <coneGeometry args={[0.2, 0.45, 4]} />
+              <meshStandardMaterial color="#B45309" metalness={0.6} roughness={0.3} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.tokenWayang}
+            position={[0, 0.055, 0]}
+            rotation={[0, Math.PI, 0]}
+            scale={1.0}
+            receiveShadow={false}
+            isWarmLit
+            glowMaterialNames={['WayangGem']}
+            warmEmissive={2.2}
+          />
+        </SafeModel>
       );
     case 'angklung':
       return (
-        <group>
-          {/* Frame Base & Vertical Posts */}
-          <mesh position={[0, 0.08, 0]} castShadow>
-            <boxGeometry args={[0.32, 0.05, 0.12]} />
-            <meshStandardMaterial color="#78350F" roughness={0.7} />
-          </mesh>
-          {[-0.13, 0.13].map((px, i) => (
-            <mesh key={i} position={[px, 0.27, 0]} castShadow>
-              <cylinderGeometry args={[0.018, 0.02, 0.38, 6]} />
-              <meshStandardMaterial color="#92400E" roughness={0.65} />
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.24, 0]} castShadow>
+              <cylinderGeometry args={[0.032, 0.032, 0.26, 10]} />
+              <meshStandardMaterial color="#F59E0B" roughness={0.5} />
             </mesh>
-          ))}
-          <mesh position={[0, 0.45, 0]} castShadow>
-            <boxGeometry args={[0.3, 0.03, 0.04]} />
-            <meshStandardMaterial color="#92400E" roughness={0.65} />
-          </mesh>
-          {/* 3 Graduated Bamboo Tubes with Gold Bindings */}
-          <mesh position={[-0.07, 0.27, 0]} castShadow>
-            <cylinderGeometry args={[0.036, 0.036, 0.32, 10]} />
-            <meshStandardMaterial color="#D97706" roughness={0.5} />
-          </mesh>
-          <mesh position={[0, 0.24, 0]} castShadow>
-            <cylinderGeometry args={[0.032, 0.032, 0.26, 10]} />
-            <meshStandardMaterial color="#F59E0B" roughness={0.5} />
-          </mesh>
-          <mesh position={[0.07, 0.21, 0]} castShadow>
-            <cylinderGeometry args={[0.028, 0.028, 0.2, 10]} />
-            <meshStandardMaterial color="#FBBF24" roughness={0.5} />
-          </mesh>
-          <mesh position={[0, 0.22, 0]}>
-            <boxGeometry args={[0.26, 0.025, 0.08]} />
-            <meshStandardMaterial color="#78350F" />
-          </mesh>
-        </group>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.tokenAngklung}
+            position={[0, 0.055, 0]}
+            rotation={[0, Math.PI, 0]}
+            scale={1.02}
+            receiveShadow={false}
+          />
+        </SafeModel>
       );
     case 'becak':
     default:
       return (
-        <group>
-          {/* Passenger Seat & Footrest */}
-          <mesh position={[0, 0.15, 0.08]} castShadow>
-            <boxGeometry args={[0.26, 0.14, 0.22]} />
-            <meshStandardMaterial color={color} roughness={0.38} />
-          </mesh>
-          {/* Cushion */}
-          <mesh position={[0, 0.19, 0.09]}>
-            <boxGeometry args={[0.22, 0.04, 0.16]} />
-            <meshStandardMaterial color="#F59E0B" roughness={0.5} />
-          </mesh>
-          {/* Foldable Canopy Hood */}
-          <mesh position={[0, 0.3, 0.04]} rotation={[-0.2, 0, 0]} castShadow>
-            <boxGeometry args={[0.28, 0.08, 0.22]} />
-            <meshStandardMaterial color="#E0F2FE" roughness={0.45} />
-          </mesh>
-          {/* Rear Driver Frame & Saddle */}
-          <mesh position={[0, 0.14, -0.14]} castShadow>
-            <boxGeometry args={[0.08, 0.12, 0.18]} />
-            <meshStandardMaterial color="#334155" roughness={0.5} />
-          </mesh>
-          <mesh position={[0, 0.22, -0.15]} castShadow>
-            <boxGeometry args={[0.1, 0.04, 0.09]} />
-            <meshStandardMaterial color="#0F172A" />
-          </mesh>
-          {/* 3 Spoked Wheels */}
-          {[
-            [-0.15, 0.08, 0.1],
-            [0.15, 0.08, 0.1],
-            [0, 0.08, -0.18],
-          ].map(([wx, wy, wz], i) => (
-            <group key={i} position={[wx, wy, wz]} rotation={[0, 0, Math.PI / 2]}>
-              <mesh castShadow>
-                <cylinderGeometry args={[0.072, 0.072, 0.035, 12]} />
-                <meshStandardMaterial color="#0F172A" roughness={0.8} />
-              </mesh>
-              <mesh>
-                <cylinderGeometry args={[0.038, 0.038, 0.042, 10]} />
-                <meshStandardMaterial color="#CBD5E1" metalness={0.6} roughness={0.3} />
-              </mesh>
-            </group>
-          ))}
-        </group>
+        <SafeModel
+          fallback={
+            <mesh position={[0, 0.15, 0.08]} castShadow>
+              <boxGeometry args={[0.26, 0.14, 0.22]} />
+              <meshStandardMaterial color="#0284C7" roughness={0.38} />
+            </mesh>
+          }
+        >
+          <GlbLandmark
+            url={MODEL_URLS.tokenBecak}
+            position={[0, 0.055, 0]}
+            rotation={[0, Math.PI, 0]}
+            scale={0.92}
+            receiveShadow={false}
+            isWarmLit
+            glowMaterialNames={['BecakLamp']}
+            warmEmissive={2.0}
+          />
+        </SafeModel>
       );
   }
 }
@@ -380,6 +206,7 @@ function AnimatedPlayerToken({
   const groupRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
+  const ottRingRef = useRef<THREE.Mesh>(null);
   const landRippleRef = useRef<THREE.Mesh>(null);
   const landRippleMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const visualTileRef = useRef<number>(player.position);
@@ -632,6 +459,11 @@ function AnimatedPlayerToken({
       ringRef.current.scale.set(pulse, pulse, 1);
     }
 
+    if (ottRingRef.current) {
+      const ottPulse = 1.06 + Math.sin(clock.getElapsedTime() * 7.5) * 0.18;
+      ottRingRef.current.scale.set(ottPulse, ottPulse, 1);
+    }
+
     const live = liveTokenPositions.get(player.id);
     if (live) live.copy(groupRef.current.position);
   });
@@ -647,6 +479,20 @@ function AnimatedPlayerToken({
             emissiveIntensity={0.8}
             transparent
             opacity={0.85}
+          />
+        </mesh>
+      )}
+
+      {/* Oligarki TARGET OTT Pulsing Crimson Warning Halo */}
+      {(player.corruption ?? 0) >= 100 && (
+        <mesh ref={ottRingRef} position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.34, 0.44, 24]} />
+          <meshStandardMaterial
+            color="#EF4444"
+            emissive="#DC2626"
+            emissiveIntensity={1.25}
+            transparent
+            opacity={0.9}
           />
         </mesh>
       )}
@@ -678,7 +524,7 @@ function AnimatedPlayerToken({
           <cylinderGeometry args={[0.226, 0.226, 0.012, 18]} />
           <meshStandardMaterial color="#FACC15" metalness={0.75} roughness={0.22} />
         </mesh>
-        <StylizedTokenMesh token={player.token} color={player.color} />
+        <StylizedTokenMesh token={player.token} />
       </group>
     </group>
   );

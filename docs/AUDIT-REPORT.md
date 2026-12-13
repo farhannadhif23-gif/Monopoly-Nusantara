@@ -1,48 +1,32 @@
-# Laporan Audit — Monopoli Nusantara 3D
+# Laporan Audit v2.0 — Monopoli Nusantara 3D (Pasca Phase 1–3)
 
-**Tanggal Audit:** 30 November 2026  
-**Skill Acuan yang Digunakan:** `threejs-materials-lighting`, `performance-optimization`, `game-feel`, `game-ui-ux`, `audio-design`, `auditing-game-screen-readability`  
-**Status Saat Ini:** Fungsional penuh (`npm test` 25/25 lulus, `npm run build` & `npx cap sync android` sukses). Dokumen ini mencatat daftar kekurangan terprioritas untuk fase pembaruan berikutnya.
+**Snapshot Audit:** Commit `f7f80ba` + perubahan lokal `GameScene.tsx` (`npm test`: **58/58 lulus** — 43 shared + 15 server)  
+**Skill Acuan:** `auditing-gameplay-implementation-coverage`, `implementing-gameplay-invariants`, `evaluating-gameplay-balance`, `auditing-game-screen-readability`, `game-ui-ux`, `audio-design`, `performance-optimization`, `threejs-materials-lighting`
 
 ---
 
 ## Ringkasan Prioritas
 
-| Prioritas | Jumlah Temuan | Fokus Utama |
+| Prioritas | Jumlah | Fokus Utama |
 | :--- | :---: | :--- |
-| **P0 (Kritis / Dampak Tertinggi)** | 4 | IBL/Refleksi PBR 3D, Draw Calls & Instancing, Overlap HUD Portrait HP, Audio Bus & Limiter |
-| **P1 (Penting / Upgrade Gacor)** | 7 | Lighting/Shadow tuning, Bundle Splitting, Delay Cash Popup, Camera Shake, Partikel 3D, SFX Variation, Modal Esc/Focus |
-| **P2 (Polish Tambahan)** | 5 | Clearcoat PBR, Bug 1-sisi `TileBeaconFrame`, Font mini `<10px`, Toggle Reduce Motion, Adaptive BGM |
+| **P0 (Kritis)** | 3 | Soft-lock `CHOOSE_CARD` Angklung Online, `FAST_TRAVEL_TRANSPORT` & `useGarudaReroll` diblokir server, `express_party` tidak timeout di server |
+| **P1 (Penting)** | 5 | Anti-spam & tie-breaker `MiniEventArena`, overlap pad HP kecil, timer giliran bocor saat Mini-Event, 4 file `.wav` 6.15 MB, uji balance 8 skill bidak |
+| **P2 (Polish)** | 2 | Review lighting uncommitted `GameScene.tsx`, update `AGENTS.md` untuk Phase 1–3 |
 
 ---
 
-## 1. Three.js Materials & Lighting (`threejs-materials-lighting`)
+## P0 — Kritis
+1. **`[OBL-ONLINE-01]` Soft-Lock Permanen `CHOOSE_CARD` (Angklung) di Mode Online:** `apps/server/src/socketHandlers.ts` (`sanitizeClientAction`) belum me-whitelist `CHOOSE_CARD`, dan `apps/server/src/roomManager.ts` (`tickTimers`) belum punya fallback timeout untuk `phase === 'CHOOSE_CARD'`.
+2. **`[OBL-ONLINE-02]` Garuda Reroll & Festival Mudik Fast Travel Diblokir Server:** `sanitizeClientAction` membuang `useGarudaReroll` pada `ROLL_DICE` dan menolak `FAST_TRAVEL_TRANSPORT`.
+3. **`[OBL-ONLINE-03]` `express_party` Tanpa Timeout di Server:** `roomManager.ts` menerima mode `express_party` di `VALID_MODES`, tetapi `tickTimers()` belum mengecek `gs.partyDeadline` untuk mengeksekusi `FINISH_BY_NET_WORTH`.
 
-- **[P0] Belum ada Image-Based Lighting (`scene.environment`):** `apps/mobile/src/scene/GameScene.tsx` belum memasang `RoomEnvironment` PMREM / `<Environment>`, sehingga material metalik (kuningan papan, Garuda, Monas, paku nampan dadu, kaca SCBD) memantulkan gelap dan terlihat kusam.
-- **[P1] Kalibrasi Key Light PBR & Shadow Frustum Depth:** `sunIntensity` hanya `1.5` (PBR modern idealnya `2.0–2.8` dengan ambient lebih rendah) dan `shadow-camera-near` / `shadow-camera-far` belum dikunci ketat (`2..52`).
-- **[P2] Material Hero Masih Datar:** Dadu gading (`Dice3D.tsx`) & permukaan laut (`NusantaraDiorama.tsx`) belum memakai `MeshPhysicalMaterial` (`clearcoat`) atau tekstur roughness/bump prosedural untuk kayu mahoni.
+## P1 — Penting
+4. **`[INV-MINI-01]` Invariant & A11y `MiniEventArena.tsx`:** Tambah cooldown minimal (~45ms) per pemain agar tidak bisa exploit multi-jari, perbaiki tie-breaker (jangan selalu menangkan P1 saat seri), dan tambahkan `role="dialog" aria-modal="true"` / `useModalA11y`.
+5. **`[OBL-HUD-01]` Overlap Pad Sudut `MiniEventArena.tsx` di HP Kecil:** `w-[210px]` kiri+kanan (`444px`) melebihi layar portrait `360–412px`; gunakan lebar responsif (`w-[44vw] max-w-[230px]`).
+6. **`[OBL-PARTY-01]` Turn Timer `PartyTabletopHUD.tsx` Bocor Saat Mini-Event:** Tambahkan `|| st.activeMiniEvent` pada guard pause interval timer giliran.
+7. **`[PERF-AUDIO-01]` Aset Musik `.wav` 6.15 MB:** Konversi 4 file `apps/mobile/public/audio/music/bgm_*.wav` ke `.mp3`/`.ogg` untuk memangkas ukuran ~85–90% (`< 800 KB`).
+8. **`[BAL-SKILL-01]` Uji Balance 8 Skill Bidak:** Tambahkan simulasi multi-seed (200+ match 4-AI) di `packages/shared` untuk membandingkan win-rate 8 bidak (mis. Monas/Bajaj pasif berulang vs Wayang 1x pakai).
 
-## 2. Performa & Optimasi (`performance-optimization`)
-
-- **[P0] Draw Calls Tinggi pada Mesh Berulang:** 85 bintang, 18 kunang-kunang, 12 tiang viaduct, 8 lampion teratai, belasan pohon palem, dan rumah Joglo masih berupa `<mesh>` individual. Konversi ke `InstancedMesh` & shared geometry/material dapat memangkas >60% draw calls untuk 60 FPS stabil di Android mid-range.
-- **[P1] Bundle JS Tunggal `1.40 MB` (`382 KB` gzip):** Perlu `manualChunks` di `apps/mobile/vite.config.ts` dan `React.lazy()` untuk `GameScene` agar *initial load* jauh lebih cepat.
-- **[P2] Bug Animasi `TileBeaconFrame` (`Board3D.tsx`):** Hanya 1 dari 4 sisi bingkai emas yang memegang `matRef`, sehingga 3 sisi lainnya statis.
-
-## 3. Readability & UI/UX (`auditing-game-screen-readability` + `game-ui-ux`)
-
-- **[P0] Potensi Overlap Overlay di Layar HP Portrait:** Header atas `GameHUD` bisa setinggi `140–155px` di layar portrait, sedangkan `DiceRevealOverlay` (`top-16`), `TurnBanner` (`top-20`), dan `CardModal`/`cashPopups` (`top-24`) berisiko menimpa strip pemain.
-- **[P1] `cashPopups` Muncul Terlalu Cepat:** Popup `+Rp / -Rp` muncul saat dadu masih dikocok (sebelum bidak mendarat), membocorkan hasil transaksi.
-- **[P1] Navigasi Keyboard (`Esc` & Focus Trap) pada Modal:** Modal belum menutup dengan `Escape` dan belum mengunci fokus di dalam dialog.
-- **[P2] Ukuran Teks Mini `< 10px` pada Kartu Pemain:** Naikkan teks `text-[8px]`/`text-[9px]` di `GameHUD.tsx` minimal ke `10px`.
-
-## 4. Game Feel & Juice (`game-feel`)
-
-- **[P1] Belum Ada Trauma-Based Camera Shake:** Tambahkan `addCameraTrauma(amount)` di `CameraRig.tsx` untuk momen dampak (dadu kembar, masuk Penjara, sewa besar, bangkrut).
-- **[P1] Efek Selebrasi 3D:** Tambahkan burst partikel saat bangun Rumah/Hotel dan konfeti saat `GameOverModal`.
-- **[P2] Toggle Pengaturan `reduceMotion` di HUD/Menu.**
-
-## 5. Audio Design (`audio-design`)
-
-- **[P0] Belum Ada Audio Bus Graph (`Master` / `SFX` / `BGM`) + Limiter:** Di `sfx.ts`, semua oscillator langsung ke `ctx.destination` tanpa `DynamicsCompressorNode`, tanpa slider volume terpisah, dan tanpa *ducking* BGM saat SFX besar.
-- **[P1] Variasi Pitch/Volume pada SFX Berulang (`playHop`, `playCash`):** Hilangkan efek monoton saat bidak melompat banyak petak.
-- **[P2] BGM Gamelan Adaptif:** Variasikan intensitas BGM saat Lelang / Late Game.
+## P2 — Polish
+9. **`[VIS-LIGHT-01]` Review Diff `GameScene.tsx`:** Penurunan `sunIntensity` (`2.45 -> 1.38`), `envIntensity` (`0.72 -> 0.34`), dan `exposure` (`1.04 -> 0.90`) bisa membuat metalik emas terlihat agak redup; evaluasi ulang rasio key/env.
+10. **`[DOC-SYNC-01]` Update `AGENTS.md`:** Sinkronkan dokumentasi arsitektur & invarian dengan seluruh fitur Phase 1–3.

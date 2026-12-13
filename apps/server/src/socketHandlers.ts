@@ -2,10 +2,13 @@ import type { Server, Socket } from 'socket.io';
 import type {
   AIDifficulty,
   ChatMessage,
+  ColorGroup,
+  DirtyTrickId,
   GameAction,
   GameMode,
   HouseRules,
   PlayerPresenceEvent,
+  SideBetType,
   TokenId,
 } from '@monopoli/shared';
 import type { RoomManager } from './roomManager.js';
@@ -36,9 +39,30 @@ function isNonNegSafeInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 }
 
+const VALID_DIRTY_TRICKS = new Set<DirtyTrickId>([
+  'kriminalisasi',
+  'proyek_mangkrak',
+  'revisi_tarif',
+  'studi_banding',
+  'bekingan',
+]);
+
+const VALID_COLOR_GROUPS = new Set<ColorGroup>([
+  'brown',
+  'light_blue',
+  'magenta',
+  'orange',
+  'red',
+  'yellow',
+  'green',
+  'dark_blue',
+]);
+
+const VALID_SIDE_BETS = new Set<SideBetType>(['pay', 'double', 'jail']);
+
 /**
  * Validates and rebuilds a client-submitted GameAction using a strict whitelist.
- * Strips internal/server-only fields (`forcedDice`, `now`) and rejects server-only actions (`RESOLVE_AUCTION`).
+ * Strips internal/server-only fields (`forcedDice`, `now`) and rejects server-only actions.
  */
 export function sanitizeClientAction(
   raw: unknown,
@@ -47,7 +71,12 @@ export function sanitizeClientAction(
   if (!isRecord(raw) || typeof raw.type !== 'string') {
     return { error: 'Format aksi tidak valid.' };
   }
-  if (raw.type === 'RESOLVE_AUCTION') {
+  if (
+    raw.type === 'RESOLVE_AUCTION' ||
+    raw.type === 'RESOLVE_TAKEOVER' ||
+    raw.type === 'FINISH_BY_NET_WORTH' ||
+    raw.type === 'AWARD_BONUS_CASH'
+  ) {
     return { error: 'Aksi ini hanya dapat dijalankan oleh server.' };
   }
   if (typeof raw.playerId !== 'string' || raw.playerId !== expectedPlayerId) {
@@ -149,6 +178,71 @@ export function sanitizeClientAction(
       return { action: { type: 'DECLARE_BANKRUPTCY', playerId } };
     case 'END_TURN':
       return { action: { type: 'END_TURN', playerId } };
+    case 'CHOOSE_CARD':
+      if (!isNonEmptyString(raw.cardId) || raw.cardId.trim().length > 64) {
+        return { error: 'Pilihan kartu tidak valid.' };
+      }
+      return { action: { type: 'CHOOSE_CARD', playerId, cardId: raw.cardId.trim() } };
+    case 'GARUDA_REROLL':
+      // Intentionally omit forcedDice & now so clients cannot rig rerolls or spoof timestamps
+      return { action: { type: 'GARUDA_REROLL', playerId } };
+    case 'FAST_TRAVEL_TRANSPORT':
+      if (!isTileIndex(raw.targetTileIndex)) {
+        return { error: 'Tujuan petak transportasi tidak valid.' };
+      }
+      return { action: { type: 'FAST_TRAVEL_TRANSPORT', playerId, targetTileIndex: raw.targetTileIndex } };
+    case 'USE_DIRTY_TRICK': {
+      if (typeof raw.trickId !== 'string' || !VALID_DIRTY_TRICKS.has(raw.trickId as DirtyTrickId)) {
+        return { error: 'Manuver Lobi Gelap tidak valid.' };
+      }
+      const targetPlayerId = isNonEmptyString(raw.targetPlayerId) ? raw.targetPlayerId.trim().slice(0, 64) : undefined;
+      const targetTileIndex = isTileIndex(raw.targetTileIndex) ? raw.targetTileIndex : undefined;
+      const targetGroup =
+        typeof raw.targetGroup === 'string' && VALID_COLOR_GROUPS.has(raw.targetGroup as ColorGroup)
+          ? (raw.targetGroup as ColorGroup)
+          : undefined;
+      return {
+        action: {
+          type: 'USE_DIRTY_TRICK',
+          playerId,
+          trickId: raw.trickId as DirtyTrickId,
+          targetPlayerId,
+          targetTileIndex,
+          targetGroup,
+        },
+      };
+    }
+    case 'CHOOSE_MAGNET_SHIFT':
+      if (raw.shift !== -1 && raw.shift !== 0 && raw.shift !== 1) {
+        return { error: 'Geser Dadu Magnet tidak valid.' };
+      }
+      return { action: { type: 'CHOOSE_MAGNET_SHIFT', playerId, shift: raw.shift } };
+    case 'INITIATE_TAKEOVER':
+      if (!isTileIndex(raw.tileIndex)) return { error: 'Petak sengketa tidak valid.' };
+      return { action: { type: 'INITIATE_TAKEOVER', playerId, tileIndex: raw.tileIndex } };
+    case 'RESPOND_TAKEOVER':
+      if (typeof raw.defend !== 'boolean') return { error: 'Pilihan sengketa tidak valid.' };
+      return { action: { type: 'RESPOND_TAKEOVER', playerId, defend: raw.defend } };
+    case 'TAKE_LOAN':
+      if (raw.amount !== 3_000_000 && raw.amount !== 5_000_000) {
+        return { error: 'Nominal Dana Talangan tidak valid.' };
+      }
+      return { action: { type: 'TAKE_LOAN', playerId, amount: raw.amount } };
+    case 'REPAY_LOAN':
+      return { action: { type: 'REPAY_LOAN', playerId } };
+    case 'PROPOSE_COALITION':
+      if (!isNonEmptyString(raw.targetPlayerId)) return { error: 'Target koalisi tidak valid.' };
+      return { action: { type: 'PROPOSE_COALITION', playerId, targetPlayerId: raw.targetPlayerId.trim().slice(0, 64) } };
+    case 'RESPOND_COALITION':
+      if (typeof raw.accept !== 'boolean') return { error: 'Respon koalisi tidak valid.' };
+      return { action: { type: 'RESPOND_COALITION', playerId, accept: raw.accept } };
+    case 'BETRAY_COALITION':
+      return { action: { type: 'BETRAY_COALITION', playerId } };
+    case 'PLACE_SIDE_BET':
+      if (typeof raw.betType !== 'string' || !VALID_SIDE_BETS.has(raw.betType as SideBetType)) {
+        return { error: 'Jenis taruhan tidak valid.' };
+      }
+      return { action: { type: 'PLACE_SIDE_BET', playerId, betType: raw.betType as SideBetType } };
     default:
       return { error: 'Jenis aksi tidak dikenal.' };
   }

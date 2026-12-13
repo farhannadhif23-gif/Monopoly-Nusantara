@@ -7,6 +7,7 @@ import type { GameState } from '@monopoli/shared';
 import type { GraphicsQuality, TimeOfDay } from '../store/gameStore';
 import { Board3D } from './Board3D';
 import { NusantaraDiorama } from './NusantaraDiorama';
+import { NusantaraSkyDome, SKY_PALETTE } from './NusantaraEnvironment';
 import { Tokens3D } from './Tokens3D';
 import { Dice3D } from './Dice3D';
 import { CameraRig, type CameraMode } from './CameraRig';
@@ -48,49 +49,49 @@ const ATMOSPHERE: Record<
   }
 > = {
   day: {
-    bg: '#38BDF8',
-    fogColor: '#7DD3FC',
-    fogNear: 32,
-    fogFar: 74,
+    bg: SKY_PALETTE.day.horizon,
+    fogColor: SKY_PALETTE.day.horizon,
+    fogNear: 30,
+    fogFar: 76,
     ambientColor: '#FFFBEB',
-    ambientIntensity: 0.36,
-    hemiSky: '#E0F2FE',
+    ambientIntensity: 0.22,
+    hemiSky: '#BAE6FD',
     hemiGround: '#1E293B',
-    hemiIntensity: 0.56,
+    hemiIntensity: 0.36,
     sunColor: '#FEF3C7',
-    sunIntensity: 2.45,
+    sunIntensity: 1.95,
     sunPos: [14, 22, 14],
-    envIntensity: 0.72,
-  },
-  sunset: {
-    bg: '#431407',
-    fogColor: '#9A3412',
-    fogNear: 28,
-    fogFar: 68,
-    ambientColor: '#FED7AA',
-    ambientIntensity: 0.32,
-    hemiSky: '#FB923C',
-    hemiGround: '#1E1B4B',
-    hemiIntensity: 0.52,
-    sunColor: '#FDBA74',
-    sunIntensity: 2.25,
-    sunPos: [-16, 12, 14],
     envIntensity: 0.52,
   },
-  night: {
-    bg: '#040914',
-    fogColor: '#071124',
+  sunset: {
+    bg: SKY_PALETTE.sunset.horizon,
+    fogColor: SKY_PALETTE.sunset.horizon,
     fogNear: 28,
-    fogFar: 66,
+    fogFar: 74,
+    ambientColor: '#FED7AA',
+    ambientIntensity: 0.26,
+    hemiSky: '#FB923C',
+    hemiGround: '#1E1B4B',
+    hemiIntensity: 0.4,
+    sunColor: '#FDBA74',
+    sunIntensity: 1.68,
+    sunPos: [-16, 12, 14],
+    envIntensity: 0.38,
+  },
+  night: {
+    bg: SKY_PALETTE.night.horizon,
+    fogColor: SKY_PALETTE.night.horizon,
+    fogNear: 28,
+    fogFar: 72,
     ambientColor: '#93C5FD',
-    ambientIntensity: 0.22,
+    ambientIntensity: 0.24,
     hemiSky: '#1E3A8A',
     hemiGround: '#020617',
-    hemiIntensity: 0.36,
+    hemiIntensity: 0.38,
     sunColor: '#BFDBFE',
     sunIntensity: 1.25,
     sunPos: [10, 18, -10],
-    envIntensity: 0.28,
+    envIntensity: 0.3,
   },
 };
 
@@ -146,7 +147,7 @@ export function GameScene({
       <Canvas
         shadows
         dpr={isEco ? [1, 1.25] : [1, 2]}
-        camera={{ position: [0, 14.5, 13], fov: 44, near: 0.1, far: 100 }}
+        camera={{ position: [0, 14.5, 13], fov: 44, near: 0.1, far: 280 }}
         onPointerMissed={() => {
           if (isAnimatingMove) onFastForward?.();
         }}
@@ -154,11 +155,12 @@ export function GameScene({
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.04,
+          toneMappingExposure: 1.0,
         }}
       >
         <color attach="background" args={[atmo.bg]} />
         <fog attach="fog" args={[atmo.fogColor, atmo.fogNear, atmo.fogFar]} />
+        <NusantaraSkyDome timeOfDay={timeOfDay} />
         <ProceduralEnvironment intensity={atmo.envIntensity} />
 
         <ambientLight intensity={atmo.ambientIntensity} color={atmo.ambientColor} />
@@ -182,7 +184,7 @@ export function GameScene({
         {/* Soft opposing rim fill light for crisp 3D depth on tokens & diorama */}
         <directionalLight
           position={[-atmo.sunPos[0] * 0.65, 9, -atmo.sunPos[2] * 0.65]}
-          intensity={timeOfDay === 'night' ? 0.35 : 0.45}
+          intensity={timeOfDay === 'night' ? 0.32 : 0.22}
           color={timeOfDay === 'sunset' ? '#FDBA74' : '#BAE6FD'}
         />
 
@@ -211,9 +213,10 @@ export function GameScene({
           inspectedTile={inspectedTile}
           highlightedOwnerId={highlightedOwnerId}
           timeOfDay={timeOfDay}
+          isEco={isEco}
           onTileClick={onTileClick}
         />
-        <NusantaraDiorama timeOfDay={timeOfDay} />
+        <NusantaraDiorama timeOfDay={timeOfDay} isEco={isEco} />
         <Tokens3D
           state={state}
           rolling={rolling}

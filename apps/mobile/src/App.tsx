@@ -16,6 +16,7 @@ import { CardModal } from './components/CardModal';
 import { GameOverModal } from './components/GameOverModal';
 import { ChatDrawer } from './components/ChatDrawer';
 import { DiceRevealOverlay } from './components/DiceRevealOverlay';
+import { OligarkiModals } from './components/OligarkiModals';
 import { hasActiveModal } from './hooks/useModalA11y';
 import { sfx } from './audio/sfx';
 import { triggerFastForwardHops } from './scene/sceneEffects';
@@ -42,6 +43,8 @@ export default function App() {
   const isAnimatingMove = useGameStore((s) => s.isAnimatingMove);
   const monopolyBanner = useGameStore((s) => s.monopolyBanner);
   const clearMonopolyBanner = useGameStore((s) => s.clearMonopolyBanner);
+  const oligarkiBanner = useGameStore((s) => s.oligarkiBanner);
+  const clearOligarkiBanner = useGameStore((s) => s.clearOligarkiBanner);
   const setAnimatingMove = useGameStore((s) => s.setAnimatingMove);
   const toast = useGameStore((s) => s.toast);
   const setToast = useGameStore((s) => s.setToast);
@@ -85,12 +88,20 @@ export default function App() {
       return;
     }
     const isFinalDuel = totalPlayerCount >= 3 && activePlayerCount <= 2;
-    if (gamePhase === 'AUCTION' || gamePhase === 'DEBT_RESOLUTION' || isFinalDuel || Boolean(activeMiniEvent)) {
+    const hasOttTarget = Boolean(gameState?.players.some((p) => !p.bankrupt && (p.corruption ?? 0) >= 100));
+    if (
+      gamePhase === 'AUCTION' ||
+      gamePhase === 'DEBT_RESOLUTION' ||
+      gamePhase === 'AWAITING_TAKEOVER' ||
+      isFinalDuel ||
+      hasOttTarget ||
+      Boolean(activeMiniEvent)
+    ) {
       sfx.setContextTrack('tension');
       return;
     }
     sfx.setContextTrack('main');
-  }, [screen, gamePhase, activePlayerCount, totalPlayerCount, activeMiniEvent]);
+  }, [screen, gamePhase, activePlayerCount, totalPlayerCount, activeMiniEvent, gameState]);
 
   // Auto-trigger 4-Corner Multi-Touch Mini-Event every 4 rounds in Mode 1 HP 4 Orang
   const roundNumber = gameState?.roundNumber ?? 1;
@@ -197,6 +208,7 @@ export default function App() {
         st.pendingRollActionId ||
         st.showManageModal ||
         st.showTradeModal ||
+        st.showOligarkiModal ||
         st.showChatDrawer ||
         st.inspectedTile !== null
       ) {
@@ -400,7 +412,13 @@ export default function App() {
             ? `${activeRentNotice.fromPlayerName} mendarat di ${activeRentNotice.tileName} milik ${activeRentNotice.toPlayerName} dan membayar sewa sebesar ${formatRupiah(activeRentNotice.amount)}.`
             : activeRentNotice.kind === 'debt'
               ? `${activeRentNotice.fromPlayerName} mendarat di ${activeRentNotice.tileName} milik ${activeRentNotice.toPlayerName} — tagihan sewa ${formatRupiah(activeRentNotice.amount)} (sedang melunasi utang).`
-              : `${activeRentNotice.fromPlayerName} mendarat di ${activeRentNotice.tileName} milik ${activeRentNotice.toPlayerName} — bebas sewa (${activeRentNotice.waivedReason === 'mortgaged' ? 'Sedang Digadai' : 'Pemilik di Penjara'}).`;
+              : `${activeRentNotice.fromPlayerName} mendarat di ${activeRentNotice.tileName} milik ${activeRentNotice.toPlayerName} — bebas sewa (${
+                  activeRentNotice.waivedReason === 'mortgaged'
+                    ? 'Sedang Digadai'
+                    : activeRentNotice.waivedReason === 'coalition'
+                      ? 'Koalisi Gemuk'
+                      : 'Pemilik di Penjara'
+                }).`;
 
         return (
           <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--hud-top-height,168px)+8px)] z-40 flex justify-center px-3">
@@ -461,6 +479,28 @@ export default function App() {
         </div>
       )}
 
+      {/* Mode Oligarki Dramatic Event Banner */}
+      {oligarkiBanner && !monopolyBanner && (
+        <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--hud-top-height,168px)+8px)] z-40 flex justify-center px-4">
+          <button
+            type="button"
+            onClick={clearOligarkiBanner}
+            className={`pointer-events-auto max-w-md px-5 py-3 rounded-2xl border-2 shadow-2xl text-center animate-pop-in backdrop-blur-md ${
+              oligarkiBanner.tone === 'crimson'
+                ? 'bg-rose-950/95 border-rose-400 text-rose-50'
+                : oligarkiBanner.tone === 'emerald'
+                  ? 'bg-emerald-950/95 border-emerald-400 text-emerald-50'
+                  : 'bg-[#3B1D0E]/95 border-amber-400 text-amber-50'
+            }`}
+          >
+            <div className="text-xs sm:text-sm font-display font-extrabold text-amber-300">
+              {oligarkiBanner.title}
+            </div>
+            <div className="text-xs font-semibold mt-0.5 leading-snug">{oligarkiBanner.subtitle}</div>
+          </button>
+        </div>
+      )}
+
       {/* Visual Dice Roll & Reveal Overlay (shows exact rolled dice BEFORE token moves) */}
       <DiceRevealOverlay />
 
@@ -493,6 +533,7 @@ export default function App() {
       <TradeModal />
       {animationsSettled && <DebtModal />}
       {animationsSettled && <GameOverModal />}
+      <OligarkiModals animationsSettled={animationsSettled} />
       <MiniEventArena />
       <ChatDrawer />
       {toastBanner}

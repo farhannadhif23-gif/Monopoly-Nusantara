@@ -28,7 +28,7 @@ const AI_POST_ROLL_DELAY_MS = 4_200;
 const MAX_PROCESSED_ACTION_IDS = 100;
 
 const VALID_TOKEN_IDS = new Set<string>(TOKEN_DEFS.map((t) => t.id));
-const VALID_MODES = new Set<string>(['classic', 'quick', 'express_party']);
+const VALID_MODES = new Set<string>(['classic', 'quick', 'express_party', 'oligarki']);
 const VALID_AI_DIFFICULTIES = new Set<string>(['santai', 'pintar', 'taipan']);
 
 interface InternalRoom {
@@ -114,10 +114,12 @@ function appendGameLog(gs: GameState, msg: string): void {
 function enrichActionWithNow(action: GameAction, now: number): GameAction {
   switch (action.type) {
     case 'ROLL_DICE':
+    case 'GARUDA_REROLL':
     case 'DECLINE_PROPERTY':
     case 'PLACE_BID':
     case 'PROPOSE_TRADE':
     case 'COUNTER_TRADE':
+    case 'INITIATE_TAKEOVER':
       return { ...action, now };
     default:
       return action;
@@ -579,7 +581,7 @@ export class RoomManager {
       internal.savedTurnRemainingMs = null;
     }
 
-    if (action.type === 'ROLL_DICE') {
+    if (action.type === 'ROLL_DICE' || action.type === 'GARUDA_REROLL') {
       internal.nextAIStepAt = Math.max(internal.nextAIStepAt, now + AI_POST_ROLL_DELAY_MS);
     }
 
@@ -590,6 +592,8 @@ export class RoomManager {
       internal.finishedAt = now;
     } else if (result.state.phase === 'AUCTION' && result.state.auction) {
       internal.state.turnDeadline = result.state.auction.expiresAt;
+    } else if (result.state.phase === 'AWAITING_TAKEOVER' && result.state.pendingTakeover) {
+      internal.state.turnDeadline = result.state.pendingTakeover.expiresAt;
     } else if (result.state.phase === 'TRADE_PENDING' && result.state.activeTrade) {
       if (prevPhase !== 'TRADE_PENDING' && prevDeadline !== null) {
         internal.savedTurnRemainingMs = Math.max(0, prevDeadline - now);
@@ -698,9 +702,19 @@ export class RoomManager {
           }
         }
 
-        // 2. Check auction / trade / turn deadline expiry
-        if (gs.phase === 'AUCTION' && gs.auction && now >= gs.auction.expiresAt) {
+        // 2. Check express_party / auction / trade / turn deadline expiry
+        if (gs.partyDeadline && now >= gs.partyDeadline) {
+          const res = this.submitAction(
+            code,
+            { type: 'FINISH_BY_NET_WORTH', reason: 'Waktu Mode Express Party 15 menit berakhir!' },
+            now,
+          );
+          if (!res.error && res.result) roomEvents.push(...res.result.events);
+        } else if (gs.phase === 'AUCTION' && gs.auction && now >= gs.auction.expiresAt) {
           const res = this.submitAction(code, { type: 'RESOLVE_AUCTION' }, now);
+          if (!res.error && res.result) roomEvents.push(...res.result.events);
+        } else if (gs.phase === 'AWAITING_TAKEOVER' && gs.pendingTakeover && now >= gs.pendingTakeover.expiresAt) {
+          const res = this.submitAction(code, { type: 'RESOLVE_TAKEOVER' }, now);
           if (!res.error && res.result) roomEvents.push(...res.result.events);
         } else if (gs.phase === 'TRADE_PENDING' && gs.activeTrade && now >= gs.activeTrade.expiresAt) {
           const res = this.submitAction(
@@ -713,8 +727,11 @@ export class RoomManager {
           const active = gs.players[gs.currentPlayerIndex];
           let fallback: GameAction | null = null;
           if (gs.phase === 'WAITING_ROLL') fallback = { type: 'ROLL_DICE', playerId: active.id, now };
+          else if (gs.phase === 'AWAITING_MAGNET') fallback = { type: 'CHOOSE_MAGNET_SHIFT', playerId: active.id, shift: 0 };
           else if (gs.phase === 'AWAITING_BUY_DECISION') fallback = { type: 'DECLINE_PROPERTY', playerId: active.id, now };
-          else if (gs.phase === 'DEBT_RESOLUTION' && gs.debt) {
+          else if (gs.phase === 'CHOOSE_CARD' && gs.pendingCardChoices?.[0]) {
+            fallback = { type: 'CHOOSE_CARD', playerId: active.id, cardId: gs.pendingCardChoices[0].id };
+          } else if (gs.phase === 'DEBT_RESOLUTION' && gs.debt) {
             fallback = { type: 'AUTO_LIQUIDATE_DEBT', playerId: gs.debt.debtorId };
           } else if (gs.phase === 'TURN_END') fallback = { type: 'END_TURN', playerId: active.id };
 

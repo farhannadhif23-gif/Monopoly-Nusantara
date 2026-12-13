@@ -17,28 +17,28 @@ export const MUSIC_TRACKS: readonly MusicTrackMeta[] = [
     title: 'Nusantara Tropical Lounge',
     subtitle: 'Angklung, marimba & bass hangat',
     bpm: 105,
-    url: '/audio/music/bgm_lobby.wav',
+    url: '/audio/music/bgm_lobby.mp3',
   },
   {
     id: 'main',
     title: 'Nusantara Funk Gamelan',
     subtitle: 'Kendang modern & elektro-gamelan ceria',
     bpm: 120,
-    url: '/audio/music/bgm_main.wav',
+    url: '/audio/music/bgm_main.mp3',
   },
   {
     id: 'tension',
     title: 'Lelang & Duel Taipan',
     subtitle: 'Perkusi cepat & ritme pacu adrenalin',
     bpm: 134,
-    url: '/audio/music/bgm_tension.wav',
+    url: '/audio/music/bgm_tension.mp3',
   },
   {
     id: 'victory',
     title: 'Pesta Kemenangan Nusantara',
     subtitle: 'Fanfare gong & selebrasi juara',
     bpm: 124,
-    url: '/audio/music/bgm_victory.wav',
+    url: '/audio/music/bgm_victory.mp3',
   },
 ] as const;
 

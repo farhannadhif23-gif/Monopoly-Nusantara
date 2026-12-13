@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -120,7 +120,7 @@ function createMortgageStampTexture(maxAnisotropy: number): THREE.CanvasTexture 
 
 function drawTileIcon(ctx: CanvasRenderingContext2D, tile: TileDef, w: number, h: number, isCorner: boolean) {
   const cx = w / 2;
-  const cy = isCorner ? h * 0.5 : h * 0.4;
+  const cy = isCorner ? h * 0.48 : h * 0.33;
 
   if (tile.index === 0) {
     // MULAI: Bold forward arrow + gold burst
@@ -306,30 +306,43 @@ function drawTileIcon(ctx: CanvasRenderingContext2D, tile: TileDef, w: number, h
   }
 }
 
-function createTileTexture(tile: TileDef, maxAnisotropy: number): THREE.CanvasTexture {
+function createTileTexture(tile: TileDef, maxAnisotropy: number, isEco = false): THREE.CanvasTexture {
   const isCorner = tile.index % 10 === 0;
   const w = isCorner ? 512 : 384;
   const h = isCorner ? 512 : 576;
+  // Balanced supersampling: 1.15x on High (saves ~45 MB VRAM vs 1.5x while staying crisp), 0.8x on Eco
+  const SCALE = isEco ? 0.8 : 1.15;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = Math.round(w * SCALE);
+  canvas.height = Math.round(h * SCALE);
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(SCALE, SCALE);
+
+  const finalizeTexture = (): THREE.CanvasTexture => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = Math.min(isEco ? 4 : 8, maxAnisotropy);
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
 
   // Special Split Layout for Tile 10 (Penjara / Cuma Lewat) matching 3D JailCage at [+0.27, -0.27]!
   if (tile.index === 10) {
     // Outer "CUMA LEWAT" corridor (left + bottom)
-    ctx.fillStyle = '#FEF3C7';
+    ctx.fillStyle = '#FDE68A';
     ctx.fillRect(0, 0, w, h);
 
     // Subtle corridor lane stripes
-    ctx.strokeStyle = 'rgba(180, 83, 9, 0.16)';
+    ctx.strokeStyle = 'rgba(180, 83, 9, 0.22)';
     ctx.lineWidth = 4;
     ctx.strokeRect(18, 18, w - 36, h - 36);
 
     // Outer border
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(5, 5, w - 10, h - 10);
+    ctx.strokeStyle = '#020617';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
 
     const cellX = Math.round(w * 0.38);
     const cellY = Math.round(h * 0.04);
@@ -338,7 +351,7 @@ function createTileTexture(tile: TileDef, maxAnisotropy: number): THREE.CanvasTe
 
     ctx.fillStyle = '#EA580C';
     ctx.fillRect(cellX, cellY, cellW, cellH);
-    ctx.strokeStyle = '#1E293B';
+    ctx.strokeStyle = '#020617';
     ctx.lineWidth = 8;
     ctx.strokeRect(cellX, cellY, cellW, cellH);
 
@@ -347,7 +360,7 @@ function createTileTexture(tile: TileDef, maxAnisotropy: number): THREE.CanvasTe
     ctx.fillRect(cellX + 24, cellY + 24, cellW - 48, cellH - 48);
 
     // Prison bars graphic
-    ctx.strokeStyle = '#1E293B';
+    ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = 11;
     for (let i = 1; i <= 4; i++) {
       const bx = cellX + (cellW * i) / 5;
@@ -357,53 +370,58 @@ function createTileTexture(tile: TileDef, maxAnisotropy: number): THREE.CanvasTe
       ctx.stroke();
     }
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 40px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.font = '900 46px "Plus Jakarta Sans", sans-serif';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#020617';
+    ctx.strokeText('PENJARA', cellX + cellW / 2, cellY + cellH - 36);
+    ctx.fillStyle = '#FFFFFF';
     ctx.fillText('PENJARA', cellX + cellW / 2, cellY + cellH - 36);
 
     // "CUMA LEWAT" bottom text
-    ctx.fillStyle = '#0F172A';
-    ctx.font = '900 40px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '900 46px "Plus Jakarta Sans", sans-serif';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(254, 243, 199, 0.9)';
+    ctx.strokeText('CUMA LEWAT', w * 0.54, h - 76);
+    ctx.fillStyle = '#020617';
     ctx.fillText('CUMA LEWAT', w * 0.54, h - 76);
 
     // Vertical "MAMPIR" on left strip
     ctx.save();
     ctx.translate(92, h * 0.34);
     ctx.rotate(-Math.PI / 2);
-    ctx.font = '900 38px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '900 44px "Plus Jakarta Sans", sans-serif';
+    ctx.strokeText('MAMPIR', 0, 0);
     ctx.fillText('MAMPIR', 0, 0);
     ctx.restore();
 
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.anisotropy = Math.min(8, maxAnisotropy);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+    return finalizeTexture();
   }
 
-  // High-contrast warm ivory card background for mobile readability
-  ctx.fillStyle = isCorner ? '#FEF3C7' : '#FFFDF7';
+  // High-contrast matte warm parchment background (avoids specular washout under sunlight)
+  ctx.fillStyle = isCorner ? '#FDE68A' : '#F6F0E0';
   ctx.fillRect(0, 0, w, h);
 
   // Crisp outer card border
-  ctx.strokeStyle = '#0F172A';
-  ctx.lineWidth = 12;
-  ctx.strokeRect(6, 6, w - 12, h - 12);
+  ctx.strokeStyle = '#020617';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, w - 14, h - 14);
 
   if (tile.group) {
-    const barH = 124;
+    const barH = 122;
     ctx.fillStyle = COLOR_GROUP_HEX[tile.group];
-    ctx.fillRect(12, 12, w - 24, barH);
+    ctx.fillRect(14, 14, w - 28, barH);
     // Subtle top highlight sheen on color band
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(12, 12, w - 24, 24);
+    ctx.fillRect(14, 14, w - 28, 22);
 
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#020617';
+    ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.moveTo(12, 12 + barH);
-    ctx.lineTo(w - 12, 12 + barH);
+    ctx.moveTo(14, 14 + barH);
+    ctx.lineTo(w - 14, 14 + barH);
     ctx.stroke();
   } else if (isCorner) {
     const cornerAccent: Record<number, string> = {
@@ -412,26 +430,26 @@ function createTileTexture(tile: TileDef, maxAnisotropy: number): THREE.CanvasTe
       30: '#DC2626',
     };
     ctx.fillStyle = cornerAccent[tile.index] ?? '#475569';
-    ctx.fillRect(12, 12, w - 24, 88);
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 7;
+    ctx.fillRect(14, 14, w - 28, 86);
+    ctx.strokeStyle = '#020617';
+    ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.moveTo(12, 100);
-    ctx.lineTo(w - 12, 100);
+    ctx.moveTo(14, 100);
+    ctx.lineTo(w - 14, 100);
     ctx.stroke();
   }
 
   drawTileIcon(ctx, tile, w, h, isCorner);
 
-  // FR-05: Large, bold, high-contrast Tile Name optimized for mobile 3D viewing (max 2 lines)
+  // FR-05: Oversized, razor-sharp ink-black Tile Name with crisp halo for 3D overview readability
   const displayName = SHORT_TILE_LABELS[tile.index] ?? tile.name;
-  const maxTextWidth = w - 38;
-  let fontSize = isCorner ? 52 : tile.group ? 54 : 46;
-  if (displayName.length > 12 && !isCorner) fontSize = tile.group ? 46 : 42;
+  const maxTextWidth = w - 28;
+  let fontSize = isCorner ? 58 : tile.group ? 62 : 52;
+  if (displayName.length > 12 && !isCorner) fontSize = tile.group ? 52 : 46;
 
-  ctx.fillStyle = '#0F172A';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
 
   const wrapLines = (size: number): string[] => {
     ctx.font = `900 ${size}px "Plus Jakarta Sans", sans-serif`;
@@ -454,47 +472,53 @@ function createTileTexture(tile: TileDef, maxAnisotropy: number): THREE.CanvasTe
   let lines = wrapLines(fontSize);
   while (
     (lines.length > 2 || lines.some((ln) => ctx.measureText(ln).width > maxTextWidth)) &&
-    fontSize > 32
+    fontSize > 36
   ) {
     fontSize -= 3;
     lines = wrapLines(fontSize);
   }
   ctx.font = `900 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
 
-  const lineStep = Math.round(fontSize * 1.16);
-  const blockCenterY = tile.group ? 276 : isCorner ? h - 134 : 346;
+  const lineStep = Math.round(fontSize * 1.15);
+  const blockCenterY = tile.group ? 292 : isCorner ? h - 140 : 356;
   const startY = blockCenterY - ((Math.min(lines.length, 2) - 1) * lineStep) / 2;
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = isCorner ? 'rgba(253, 230, 138, 0.92)' : 'rgba(246, 240, 224, 0.92)';
+  ctx.fillStyle = '#020617';
   lines.slice(0, 2).forEach((ln, idx) => {
-    ctx.fillText(ln, w / 2, startY + idx * lineStep);
+    const y = startY + idx * lineStep;
+    ctx.strokeText(ln, w / 2, y);
+    ctx.fillText(ln, w / 2, y);
   });
 
-  // High-contrast oversized Price or Tax label pill badge (WCAG AA >= 4.5:1)
+  // High-contrast oversized Price or Tax label pill badge (WCAG AAA contrast)
   if (tile.price || tile.taxAmount || tile.index === 0) {
     const label = tile.price
       ? formatRupiah(tile.price, true)
       : tile.taxAmount
         ? formatRupiah(tile.taxAmount, true)
         : '+Rp 2 jt';
-    const pillBg = tile.taxAmount ? '#B91C1C' : tile.index === 0 ? '#15803D' : '#0F172A';
+    const pillBg = tile.taxAmount ? '#991B1B' : tile.index === 0 ? '#15803D' : '#020617';
+    const pillBorder = tile.taxAmount ? '#FCA5A5' : tile.index === 0 ? '#86EFAC' : '#F59E0B';
     const pillText = tile.taxAmount || tile.index === 0 ? '#FFFFFF' : '#FEF08A';
-    const pillW = isCorner ? 274 : 292;
-    const pillH = 72;
-    const pillY = h - 98;
+    const pillW = isCorner ? 310 : 322;
+    const pillH = 82;
+    const pillY = h - 104;
 
     ctx.fillStyle = pillBg;
     ctx.beginPath();
-    ctx.roundRect((w - pillW) / 2, pillY, pillW, pillH, 18);
+    ctx.roundRect((w - pillW) / 2, pillY, pillW, pillH, 20);
     ctx.fill();
+    ctx.strokeStyle = pillBorder;
+    ctx.lineWidth = 4;
+    ctx.stroke();
 
     ctx.fillStyle = pillText;
-    ctx.font = '900 42px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '900 48px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(label, w / 2, pillY + pillH / 2 + 2);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = Math.min(8, maxAnisotropy);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return finalizeTexture();
 }
 
 function HouseMesh({
@@ -1027,14 +1051,32 @@ interface Board3DProps {
   inspectedTile: number | null;
   highlightedOwnerId: string | null;
   timeOfDay: TimeOfDay;
+  isEco?: boolean;
   onTileClick: (tileIndex: number) => void;
 }
 
-export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, onTileClick }: Board3DProps) {
+export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, isEco = false, onTileClick }: Board3DProps) {
   const gl = useThree((s) => s.gl);
   const maxAnisotropy = useMemo(() => gl.capabilities.getMaxAnisotropy(), [gl]);
-  const textures = useMemo(() => BOARD_TILES.map((t) => createTileTexture(t, maxAnisotropy)), [maxAnisotropy]);
-  const mortgageStampTex = useMemo(() => createMortgageStampTexture(maxAnisotropy), [maxAnisotropy]);
+  const [fontsVersion, setFontsVersion] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) setFontsVersion((v) => v + 1);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const textures = useMemo(
+    () => BOARD_TILES.map((t) => createTileTexture(t, maxAnisotropy, isEco)),
+    [maxAnisotropy, fontsVersion, isEco],
+  );
+  const mortgageStampTex = useMemo(() => createMortgageStampTexture(maxAnisotropy), [maxAnisotropy, fontsVersion]);
 
   const ownerBadgeSignature = state.players.map((p) => `${p.id}:${p.name}:${p.color}`).join('|');
   const ownerBadgeTextures = useMemo(() => {
@@ -1131,7 +1173,15 @@ export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, o
         const isTourismBoom = Boolean(
           state.activeEvent?.id === 'booming_pariwisata' && tile.group && state.activeEvent.targetGroup === tile.group,
         );
-        const isHighlighted = isPending || inspectedTile === idx || activePlayerTile === idx || isOwnerHighlighted;
+        const isPungliBoost = Boolean(prop?.pungliBoostUntilTurn && state.turnNumber <= prop.pungliBoostUntilTurn);
+        const isShielded = Boolean(prop?.shieldedUntilRound && (state.roundNumber ?? 1) <= prop.shieldedUntilRound);
+        const isHighlighted =
+          isPending ||
+          inspectedTile === idx ||
+          activePlayerTile === idx ||
+          isOwnerHighlighted ||
+          isPungliBoost ||
+          isShielded;
         const ownerBadgeTex = owner ? ownerBadgeTextures.get(owner.id) : undefined;
         const tileTint = prop?.mortgaged
           ? '#94A3B8'
@@ -1140,9 +1190,13 @@ export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, o
             : '#FFFFFF';
         const beaconColor = isOwnerHighlighted && owner
           ? owner.color
-          : isPending || inspectedTile === idx
-            ? '#FDE047'
-            : '#F59E0B';
+          : isPungliBoost
+            ? '#EF4444'
+            : isShielded
+              ? '#2DD4BF'
+              : isPending || inspectedTile === idx
+                ? '#FDE047'
+                : '#F59E0B';
 
         return (
           <group
@@ -1173,36 +1227,46 @@ export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, o
                 emissive={
                   isOwnerHighlighted && owner
                     ? owner.color
-                    : isTourismBoom
-                      ? '#FACC15'
-                      : isHighlighted
-                        ? '#F59E0B'
-                        : '#000000'
+                    : isPungliBoost
+                      ? '#EF4444'
+                      : isShielded
+                        ? '#14B8A6'
+                        : isTourismBoom
+                          ? '#FACC15'
+                          : isHighlighted
+                            ? '#F59E0B'
+                            : '#000000'
                 }
                 emissiveIntensity={
                   isOwnerHighlighted
                     ? 0.55
-                    : isPending || inspectedTile === idx
-                      ? 0.35
-                      : isTourismBoom
-                        ? 0.3
-                        : activePlayerTile === idx
-                          ? 0.16
-                          : 0
+                    : isPungliBoost
+                      ? 0.42
+                      : isShielded
+                        ? 0.32
+                        : isPending || inspectedTile === idx
+                          ? 0.35
+                          : isTourismBoom
+                            ? 0.3
+                            : activePlayerTile === idx
+                              ? 0.16
+                              : 0
                 }
                 roughness={0.55}
               />
             </mesh>
 
-            {/* Crisp Top Texture Plane */}
+            {/* Crisp Matte Top Texture Plane (low envMapIntensity prevents sunlight glare washout) */}
             <mesh position={[0, 0.047, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
               <planeGeometry args={[tf.width - 0.045, tf.depth - 0.045]} />
               <meshStandardMaterial
                 map={textures[idx]}
                 color={tileTint}
                 emissive={isNight ? '#FFFDF7' : '#000000'}
-                emissiveIntensity={isNight ? (isDimmedByFilter ? 0.04 : 0.14) : 0}
-                roughness={0.65}
+                emissiveIntensity={isNight ? (isDimmedByFilter ? 0.04 : 0.16) : 0}
+                roughness={0.95}
+                metalness={0}
+                envMapIntensity={0.18}
               />
             </mesh>
 
@@ -1214,13 +1278,13 @@ export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, o
               </mesh>
             )}
 
-            {/* Pulsing Beacon Frame on Active / Pending / Inspected / Filtered Owner Tile */}
+            {/* Pulsing Beacon Frame on Active / Pending / Inspected / Filtered Owner / Oligarki Tile */}
             {isHighlighted && (
               <TileBeaconFrame
                 width={tf.width}
                 depth={tf.depth}
                 color={beaconColor}
-                strong={isPending || inspectedTile === idx || isOwnerHighlighted}
+                strong={isPending || inspectedTile === idx || isOwnerHighlighted || isPungliBoost}
               />
             )}
 

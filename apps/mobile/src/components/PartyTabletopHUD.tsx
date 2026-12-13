@@ -8,6 +8,8 @@ import {
   calculateNetWorth,
   canUseGarudaReroll,
   formatRupiah,
+  getCorruptionTier,
+  getPlayerCoalition,
   ownsFullColorGroup,
   type ColorGroup,
   type TokenId,
@@ -20,6 +22,7 @@ import {
   FastForward,
   Handshake,
   Home,
+  Landmark,
   Moon,
   Music,
   RotateCw,
@@ -93,6 +96,7 @@ export function PartyTabletopHUD() {
     dispatchAction,
     setShowManageModal,
     setShowTradeModal,
+    setShowOligarkiModal,
     goHome,
   } = useGameStore();
 
@@ -149,14 +153,19 @@ export function PartyTabletopHUD() {
       setTurnRemainingSec(null);
       return;
     }
-    const deadline = Date.now() + partyTurnTimerSec * 1000;
+    let remainingMs = partyTurnTimerSec * 1000;
+    let lastTick = Date.now();
     setTurnRemainingSec(partyTurnTimerSec);
     const t = window.setInterval(() => {
+      const now = Date.now();
+      const dt = Math.min(1000, Math.max(0, now - lastTick));
+      lastTick = now;
       const st = useGameStore.getState();
-      if (st.rolling || st.diceReveal || st.isAnimatingMove) return;
-      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      if (st.rolling || st.diceReveal || st.isAnimatingMove || st.activeMiniEvent) return;
+      remainingMs = Math.max(0, remainingMs - dt);
+      const left = Math.ceil(remainingMs / 1000);
       setTurnRemainingSec(left);
-      if (left <= 0 && activePlayerId) {
+      if (remainingMs <= 0 && activePlayerId) {
         window.clearInterval(t);
         if (st.gameState?.phase === 'WAITING_ROLL') {
           st.dispatchAction({ type: 'ROLL_DICE', playerId: activePlayerId });
@@ -164,7 +173,7 @@ export function PartyTabletopHUD() {
           st.dispatchAction({ type: 'END_TURN', playerId: activePlayerId });
         }
       }
-    }, 300);
+    }, 250);
     return () => window.clearInterval(t);
   }, [partyTurnTimerSec, activePlayerId, activePlayerIsAI, phase, turnNumber]);
 
@@ -214,6 +223,11 @@ export function PartyTabletopHUD() {
                   <span className="font-mono">{formatCountdown(partyRemainingMs)}</span>
                 </>
               )}
+            </span>
+          )}
+          {gameState.mode === 'oligarki' && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-950/90 border border-rose-400/55 text-amber-200 font-bold">
+              🏛️ {(gameState.inflationMultiplier ?? 1).toFixed(2)}×
             </span>
           )}
           {gameState.activeEvent && (
@@ -318,6 +332,10 @@ export function PartyTabletopHUD() {
         const activeBubble = playerBubbles.find((b) => b.playerId === p.id);
         const canManageOrTrade =
           isHumanActive && !isBusy && (gameState.phase === 'WAITING_ROLL' || gameState.phase === 'TURN_END');
+        const isOligarki = gameState.mode === 'oligarki';
+        const pCorruption = p.corruption ?? 0;
+        const pTier = isOligarki ? getCorruptionTier(pCorruption) : null;
+        const pHasCoalition = isOligarki && Boolean(getPlayerCoalition(gameState, p.id));
 
         return (
           <div
@@ -368,6 +386,21 @@ export function PartyTabletopHUD() {
                         {p.inJail && (
                           <span className="text-[9px] px-1 rounded bg-orange-500/30 text-orange-200">⛓️{p.jailTurns}/3</span>
                         )}
+                        {isOligarki && !p.bankrupt && pTier && (
+                          <span
+                            className={`text-[8px] px-1 rounded font-extrabold ${
+                              pTier.isOTT
+                                ? 'bg-rose-600 text-white motion-safe:animate-pulse'
+                                : pTier.level >= 2
+                                  ? 'bg-rose-500/30 text-rose-200'
+                                  : 'bg-amber-400/20 text-amber-200'
+                            }`}
+                          >
+                            {pTier.isOTT ? '🚨OTT' : `${pCorruption}`}
+                          </span>
+                        )}
+                        {isOligarki && !p.bankrupt && (p.loanAmount ?? 0) > 0 && <span className="text-[9px]">🏦</span>}
+                        {pHasCoalition && !p.bankrupt && <span className="text-[9px]">🤝</span>}
                       </div>
                       <div className="flex items-center gap-1.5 text-[11px]">
                         <span className="font-extrabold text-amber-300">{formatRupiah(p.cash, true)}</span>
@@ -454,6 +487,29 @@ export function PartyTabletopHUD() {
                             );
                           })()}
 
+                        {!isBusy &&
+                          gameState.mode === 'oligarki' &&
+                          gameState.pendingTakeoverOffer &&
+                          (gameState.phase === 'TURN_END' || gameState.phase === 'WAITING_ROLL') && (() => {
+                            const offer = gameState.pendingTakeoverOffer!;
+                            return (
+                              <button
+                                type="button"
+                                disabled={p.cash < offer.offerAmount}
+                                onClick={() =>
+                                  dispatchAction({
+                                    type: 'INITIATE_TAKEOVER',
+                                    playerId: p.id,
+                                    tileIndex: offer.tileIndex,
+                                  })
+                                }
+                                className="w-full py-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 disabled:opacity-45 text-white font-extrabold text-[10px] shadow"
+                              >
+                                📜 Rebut {BOARD_TILES[offer.tileIndex]?.name} ({formatRupiah(offer.offerAmount, true)})
+                              </button>
+                            );
+                          })()}
+
                         <div className="flex items-center gap-1.5">
                           {gameState.phase === 'WAITING_ROLL' && (
                             <button
@@ -509,6 +565,17 @@ export function PartyTabletopHUD() {
                               >
                                 <Handshake className="w-4 h-4" />
                               </button>
+                              {gameState.mode === 'oligarki' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setShowOligarkiModal(true)}
+                                  title="Ruang Lobi Gelap"
+                                  aria-label="Ruang Lobi Gelap"
+                                  className="p-2.5 rounded-xl bg-rose-950/90 hover:bg-rose-900 border border-rose-400/55 text-amber-300"
+                                >
+                                  <Landmark className="w-4 h-4" />
+                                </button>
+                              )}
                             </>
                           )}
                         </div>

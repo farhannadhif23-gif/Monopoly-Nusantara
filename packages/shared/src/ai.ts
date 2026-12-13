@@ -3,11 +3,20 @@ import {
   AUCTION_START_BID,
   BOARD_TILES,
   COLOR_GROUP_TILES,
+  DIRTY_TRICK_DEFS,
   JAIL_FINE,
   getUnmortgageCost,
 } from './board.js';
-import { canBuildHouse, ownsFullColorGroup } from './engine.js';
-import type { AIDifficulty, CardDef, GameAction, GameState, TradeOffer } from './types.js';
+import {
+  areInCoalition,
+  canBuildHouse,
+  getDirtyTrickCost,
+  getEffectiveRent,
+  getPlayerCoalition,
+  isOligarkiMode,
+  ownsFullColorGroup,
+} from './engine.js';
+import type { AIDifficulty, CardDef, ColorGroup, GameAction, GameState, TradeOffer } from './types.js';
 
 function scoreCardForAI(card: CardDef): number {
   switch (card.effect.type) {
@@ -179,6 +188,25 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
     return verdict === 'accept' ? { type: 'ACCEPT_TRADE', playerId } : { type: 'REJECT_TRADE', playerId };
   }
 
+  // 2b. Oligarki: Takeover defense ("Sidang Sengketa")
+  if (state.phase === 'AWAITING_TAKEOVER' && state.pendingTakeover) {
+    if (state.pendingTakeover.defenderId !== playerId) return null;
+    const tk = state.pendingTakeover;
+    const tile = BOARD_TILES[tk.tileIndex];
+    const hasMonopoly = Boolean(tile.group && ownsFullColorGroup(state, playerId, tile.group));
+    const shouldDefend =
+      player.cash >= tk.defendCost + (hasMonopoly ? 200_000 : params.minCashReserve) &&
+      (hasMonopoly || diff !== 'santai' || tk.defendCost <= (tile.price ?? 0) * 0.65);
+    return { type: 'RESPOND_TAKEOVER', playerId, defend: shouldDefend };
+  }
+
+  // 2c. Oligarki: Pending Coalition proposal response
+  if (state.pendingCoalitionProposal && state.pendingCoalitionProposal.toPlayerId === playerId) {
+    const proposer = state.players.find((p) => p.id === state.pendingCoalitionProposal!.fromPlayerId);
+    const accept = Boolean(proposer && !proposer.bankrupt && (diff === 'santai' || player.cash <= proposer.cash + 3_000_000));
+    return { type: 'RESPOND_COALITION', playerId, accept };
+  }
+
   // 3. Debt resolution: debtor auto-liquidates or declares bankruptcy
   if (state.phase === 'DEBT_RESOLUTION' && state.debt) {
     if (state.debt.debtorId !== playerId) return null;
@@ -191,6 +219,31 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
   // Remaining phases belong to current player only
   if (current.id !== playerId) return null;
 
+  // 3a. Oligarki: Studi Banding (Dadu Magnet ±1)
+  if (state.phase === 'AWAITING_MAGNET' && state.pendingMagnetDice) {
+    const baseTotal = state.pendingMagnetDice[0] + state.pendingMagnetDice[1];
+    let bestShift: -1 | 0 | 1 = 0;
+    let bestScore = -Infinity;
+    for (const shift of [-1, 0, 1] as const) {
+      const target = (player.position + Math.max(1, baseTotal + shift)) % 40;
+      const tile = BOARD_TILES[target];
+      const prop = state.properties[target];
+      let score = 0;
+      if (tile.type === 'go_to_jail') score = -2_000_000;
+      else if (tile.type === 'tax') score = -(tile.taxAmount ?? 1_000_000);
+      else if (tile.type === 'start') score = 2_000_000;
+      else if (prop && !prop.ownerId && tile.price) score = player.cash >= tile.price ? 600_000 : -100_000;
+      else if (prop && prop.ownerId && prop.ownerId !== playerId) {
+        score = -getEffectiveRent(state, target, baseTotal + shift, undefined, player);
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestShift = shift;
+      }
+    }
+    return { type: 'CHOOSE_MAGNET_SHIFT', playerId, shift: bestShift };
+  }
+
   // 3b. Angklung skill: choose better card from 2 drawn options
   if (state.phase === 'CHOOSE_CARD' && state.pendingCardChoices) {
     const [c1, c2] = state.pendingCardChoices;
@@ -199,6 +252,58 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
   }
 
   if (state.phase === 'WAITING_ROLL') {
+    // Oligarki: Repay Dana Talangan early when cash is comfortable
+    if (isOligarkiMode(state) && (player.loanAmount ?? 0) > 0 && player.cash >= (player.loanAmount ?? 0) + params.minCashReserve) {
+      return { type: 'REPAY_LOAN', playerId };
+    }
+    // Oligarki: Ruthless Dirty Tricks before rolling (pintar/taipan)
+    if (isOligarkiMode(state) && !state.usedDirtyTrickThisTurn && diff !== 'santai') {
+      const curRound = state.roundNumber ?? 1;
+      // 1) Sabotage opponent's highest building (Proyek Mangkrak)
+      const mangkrakReady = (player.dirtyTrickCooldowns?.proyek_mangkrak ?? 0) <= curRound;
+      if (mangkrakReady) {
+        const oppBuilding = Object.values(state.properties)
+          .filter(
+            (pr) =>
+              pr.ownerId &&
+              pr.ownerId !== playerId &&
+              !areInCoalition(state, playerId, pr.ownerId) &&
+              pr.houses >= (diff === 'taipan' ? 2 : 3) &&
+              !(pr.shieldedUntilRound && curRound <= pr.shieldedUntilRound),
+          )
+          .sort((a, b) => b.houses - a.houses)[0];
+        if (oppBuilding) {
+          const cost = getDirtyTrickCost(state, playerId, 'proyek_mangkrak', oppBuilding.ownerId!);
+          if (player.cash >= cost + params.minCashReserve) {
+            return { type: 'USE_DIRTY_TRICK', playerId, trickId: 'proyek_mangkrak', targetTileIndex: oppBuilding.tileIndex };
+          }
+        }
+      }
+      // 2) Kriminalisasi richest unjailed opponent (especially if Target OTT!)
+      const krimReady = (player.dirtyTrickCooldowns?.kriminalisasi ?? 0) <= curRound;
+      if (krimReady) {
+        const victim = state.players
+          .filter((p) => p.id !== playerId && !p.bankrupt && !p.inJail && !areInCoalition(state, playerId, p.id))
+          .sort((a, b) => ((b.corruption ?? 0) >= 100 ? 1 : 0) - ((a.corruption ?? 0) >= 100 ? 1 : 0) || b.cash - a.cash)[0];
+        if (victim && ((victim.corruption ?? 0) >= 100 || (diff === 'taipan' && victim.cash > player.cash + 3_000_000))) {
+          const cost = getDirtyTrickCost(state, playerId, 'kriminalisasi', victim.id);
+          if (player.cash >= cost + params.minCashReserve) {
+            return { type: 'USE_DIRTY_TRICK', playerId, trickId: 'kriminalisasi', targetPlayerId: victim.id };
+          }
+        }
+      }
+      // 3) Revisi Tarif 3x on own monopoly
+      const revisiReady = (player.dirtyTrickCooldowns?.revisi_tarif ?? 0) <= curRound;
+      if (revisiReady && diff === 'taipan') {
+        const myMonopolyGroup = (Object.keys(COLOR_GROUP_TILES) as ColorGroup[]).find((g) =>
+          ownsFullColorGroup(state, playerId, g),
+        );
+        const def = DIRTY_TRICK_DEFS.find((d) => d.id === 'revisi_tarif')!;
+        if (myMonopolyGroup && player.cash >= def.cost + params.minCashReserve + 1_000_000) {
+          return { type: 'USE_DIRTY_TRICK', playerId, trickId: 'revisi_tarif', targetGroup: myMonopolyGroup };
+        }
+      }
+    }
     if (player.inJail) {
       if (player.freeJailCards > 0) {
         return { type: 'USE_JAIL_CARD', playerId };
@@ -223,6 +328,27 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
   }
 
   if (state.phase === 'TURN_END') {
+    // Oligarki: Initiate Hostile Takeover ("Sertifikat Ganda") if affordable & high value
+    if (isOligarkiMode(state) && state.pendingTakeoverOffer && diff !== 'santai') {
+      const offer = state.pendingTakeoverOffer;
+      const val = estimatePropertyValue(state, playerId, offer.tileIndex, diff, 'incoming');
+      if (player.cash >= offer.offerAmount + params.minCashReserve && (diff === 'taipan' || val >= offer.offerAmount * 0.95)) {
+        return { type: 'INITIATE_TAKEOVER', playerId, tileIndex: offer.tileIndex, ...nowField };
+      }
+    }
+
+    // Oligarki: Betray coalition on its last round if partner is cash-rich!
+    if (isOligarkiMode(state) && diff !== 'santai') {
+      const coal = getPlayerCoalition(state, playerId);
+      if (coal && coal.remainingRounds <= 1) {
+        const partnerId = coal.playerIds[0] === playerId ? coal.playerIds[1] : coal.playerIds[0];
+        const partner = state.players.find((p) => p.id === partnerId);
+        if (partner && partner.cash >= 6_000_000) {
+          return { type: 'BETRAY_COALITION', playerId };
+        }
+      }
+    }
+
     // Unmortgage if cash is abundant
     if (player.cash > params.buildThreshold + 1_500_000) {
       const mortgaged = Object.values(state.properties).find(

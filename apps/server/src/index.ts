@@ -37,7 +37,20 @@ app.get('/rooms/public', (_req, res) => {
 const webDistDir = path.resolve(__dirname, '../../mobile/dist');
 const webIndexHtml = path.join(webDistDir, 'index.html');
 if (fs.existsSync(webIndexHtml)) {
-  app.use(express.static(webDistDir));
+  app.use(
+    express.static(webDistDir, {
+      setHeaders(res, filePath) {
+        if (filePath.endsWith('.glb')) {
+          res.setHeader('Content-Type', 'model/gltf-binary');
+          res.setHeader('Cache-Control', 'public, max-age=604800');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (filePath.endsWith('.mp3')) {
+          res.setHeader('Cache-Control', 'public, max-age=604800');
+        }
+      },
+    }),
+  );
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/socket.io') || req.path.startsWith('/health') || req.path.startsWith('/rooms')) {
       next();

@@ -1,4 +1,4 @@
-import type { ColorGroup, TileDef, TokenDef, TokenId } from './types.js';
+import type { ColorGroup, DirtyTrickDef, TileDef, TokenDef, TokenId } from './types.js';
 
 export const STARTING_CASH = 15_000_000;
 export const PASS_START_BONUS = 2_000_000;
@@ -13,6 +13,68 @@ export const TRADE_TIMEOUT_MS = 30_000;
 export const TRADE_TIME_EXTENSION_MS = 60_000;
 export const TURN_TIMEOUT_MS = 45_000;
 export const RECONNECT_GRACE_MS = 60_000;
+export const TAKEOVER_TIMEOUT_MS = 10_000;
+export const SIDE_BET_STAKE = 500_000;
+export const OTT_BOUNTY_AMOUNT = 2_000_000;
+export const COALITION_ROUNDS = 3;
+
+export const DIRTY_TRICK_DEFS: readonly DirtyTrickDef[] = [
+  {
+    id: 'kriminalisasi',
+    name: 'Surat Panggilan / Kriminalisasi',
+    shortName: 'Kriminalisasi',
+    icon: '🚨',
+    cost: 1_500_000,
+    corruptionGain: 20,
+    cooldownRounds: 3,
+    targetType: 'opponent',
+    description: 'Lempar 1 lawan pilihan langsung masuk Rutan sekarang juga!',
+  },
+  {
+    id: 'proyek_mangkrak',
+    name: 'Segel Proyek Mangkrak',
+    shortName: 'Proyek Mangkrak',
+    icon: '🚧',
+    cost: 2_000_000,
+    corruptionGain: 25,
+    cooldownRounds: 3,
+    targetType: 'opponent_building',
+    description: 'Segel & robohkan 1 level bangunan lawan (Hotel → 3 Rumah, Rumah → kosong)!',
+  },
+  {
+    id: 'revisi_tarif',
+    name: 'Revisi Tarif & Pungli 3×',
+    shortName: 'Pungli 3×',
+    icon: '📈',
+    cost: 1_500_000,
+    corruptionGain: 20,
+    cooldownRounds: 3,
+    targetType: 'own_group',
+    description: 'Lipatgandakan sewa 1 blok warna milikmu jadi 3× lipat sampai giliranmu berikutnya!',
+  },
+  {
+    id: 'studi_banding',
+    name: 'Studi Banding (Dadu Magnet ±1)',
+    shortName: 'Studi Banding',
+    icon: '✈️',
+    cost: 1_200_000,
+    corruptionGain: 15,
+    cooldownRounds: 2,
+    targetType: 'self',
+    description: 'Geser hasil lemparan dadumu -1 atau +1 petak setelah angka dadu terlihat!',
+  },
+  {
+    id: 'bekingan',
+    name: 'Bekingan Orang Dalam',
+    shortName: 'Bekingan',
+    icon: '🛡️',
+    cost: 1_500_000,
+    corruptionGain: 10,
+    cooldownRounds: 3,
+    targetType: 'own_group',
+    description: 'Pasang perisai kebal hukum di 1 blok milikmu selama 2 ronde (anti Sertifikat Ganda & Segel)!',
+  },
+] as const;
 
 export const PLAYER_COLORS = [
   '#E11D48', // Merah Nusantara
