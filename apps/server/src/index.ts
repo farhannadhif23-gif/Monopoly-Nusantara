@@ -52,7 +52,15 @@ if (fs.existsSync(webIndexHtml)) {
     }),
   );
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/socket.io') || req.path.startsWith('/health') || req.path.startsWith('/rooms')) {
+    if (
+      req.path.startsWith('/socket.io') ||
+      req.path.startsWith('/health') ||
+      req.path.startsWith('/rooms') ||
+      req.path.startsWith('/models/') ||
+      req.path.startsWith('/assets/') ||
+      req.path.startsWith('/audio/') ||
+      /\.[a-zA-Z0-9]{2,5}$/.test(req.path)
+    ) {
       next();
       return;
     }

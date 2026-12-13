@@ -125,7 +125,7 @@ export function LobbyScreen() {
             'radial-gradient(circle at 50% 8%, rgba(245, 158, 11, 0.14), transparent 46%), radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.14), transparent 46%)',
         }}
       />
-      <div className="relative max-w-2xl w-full mx-auto space-y-4 pb-6">
+      <div className="relative max-w-2xl w-full mx-auto space-y-3 pb-5">
         {/* Top Bar */}
         <div className="flex items-center justify-between">
           <button
@@ -401,13 +401,13 @@ export function LobbyScreen() {
             })}
           </div>
           {activeMode === 'oligarki' && (
-            <div className="rounded-xl bg-rose-950/45 border border-rose-400/35 px-3 py-2 text-[11px] text-amber-100/90 leading-relaxed">
-              <strong className="text-rose-300">Peringatan Satir:</strong> Modal Rp 15 jt + 2 tanah awal, 3 Rumah = Hotel,
-              Inflasi APBN naik tiap 3 ronde, <strong className="text-amber-300">Sertifikat Ganda (1.6×)</strong>,{' '}
+            <div className="rounded-xl bg-rose-950/45 border border-rose-400/35 px-3 py-1.5 text-[10.5px] text-amber-100/90 leading-snug">
+              <strong className="text-rose-300">Mode Oligarki:</strong> Rp 15 jt + 2 tanah awal, 3 Rumah = Hotel,
+              Inflasi APBN, <strong className="text-amber-300">Sertifikat Ganda</strong>,{' '}
               <strong className="text-amber-300">5 Trik Lobi Gelap</strong>,{' '}
-              <strong className="text-amber-300">Dana Talangan (+25%)</strong>,{' '}
-              <strong className="text-amber-300">Meteran Korupsi &amp; OTT</strong>,{' '}
-              <strong className="text-amber-300">Koalisi &amp; Pecah Kongsi</strong>, dan{' '}
+              <strong className="text-amber-300">Dana Talangan</strong>,{' '}
+              <strong className="text-amber-300">OTT</strong>,{' '}
+              <strong className="text-amber-300">Koalisi/Pecah Kongsi</strong> &amp;{' '}
               <strong className="text-amber-300">Taruhan Netizen</strong>.
             </div>
           )}

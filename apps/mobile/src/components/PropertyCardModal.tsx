@@ -85,7 +85,10 @@ export function PropertyCardModal() {
   const owner = prop?.ownerId ? gameState.players.find((p) => p.id === prop.ownerId) : null;
   const headerColor = tile.group ? COLOR_GROUP_HEX[tile.group] : '#0F172A';
   const canAfford = (tile.price ?? 0) <= currentPlayer.cash;
-  const isQuickMode = gameState.mode === 'quick' || gameState.mode === 'express_party';
+  const isQuickMode = gameState.mode === 'quick' || gameState.mode === 'express_party' || gameState.mode === 'oligarki';
+  const curRound = gameState.roundNumber ?? 1;
+  const isShielded = Boolean(prop?.shieldedUntilRound && curRound <= prop.shieldedUntilRound);
+  const isPungliBoost = Boolean(prop?.pungliBoostUntilTurn && gameState.turnNumber <= prop.pungliBoostUntilTurn);
 
   const hasMonopoly = Boolean(owner && tile.group && ownsFullColorGroup(gameState, owner.id, tile.group));
   const ownerPausedInJail = Boolean(owner && gameState.houseRules.noRentInJail && owner.inJail);
@@ -177,7 +180,7 @@ export function PropertyCardModal() {
         </div>
 
         {/* Details — FR-05: Minimum 14px-16px readable typography on mobile */}
-        <div className="p-4 sm:p-5 pb-[calc(1.25rem+var(--sab))] space-y-3.5 text-sm sm:text-base overflow-y-auto flex-1">
+        <div className="p-4 sm:p-5 space-y-3.5 text-sm sm:text-base overflow-y-auto flex-1">
           {tile.price && (
             <div className="flex justify-between items-center py-1.5 border-b border-white/10">
               <span className="text-slate-200 font-medium">Harga Properti</span>
@@ -222,6 +225,26 @@ export function PropertyCardModal() {
                       : formatRupiah(currentRent, true)}
                 </span>
               </div>
+
+              {(isShielded || isPungliBoost || (gameState.mode === 'oligarki' && (gameState.inflationMultiplier ?? 1) > 1)) && (
+                <div className="flex flex-wrap gap-1.5 text-xs font-bold">
+                  {isShielded && (
+                    <span className="px-2.5 py-1 rounded-full bg-teal-500/20 border border-teal-400/50 text-teal-200">
+                      🛡️ Bekingan (s/d R{prop?.shieldedUntilRound})
+                    </span>
+                  )}
+                  {isPungliBoost && (
+                    <span className="px-2.5 py-1 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200">
+                      📈 Revisi Tarif Pungli 3×
+                    </span>
+                  )}
+                  {gameState.mode === 'oligarki' && (gameState.inflationMultiplier ?? 1) > 1 && (
+                    <span className="px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200">
+                      🏛️ Inflasi APBN {(gameState.inflationMultiplier ?? 1).toFixed(2)}×
+                    </span>
+                  )}
+                </div>
+              )}
             </>
           )}
 
@@ -358,13 +381,16 @@ export function PropertyCardModal() {
             </div>
           )}
 
-          {/* Action Buttons (44px+ touch targets) */}
+        </div>
+
+        {/* Sticky Action Footer (always visible without scrolling, 44px+ touch targets) */}
+        <div className="shrink-0 px-4 py-3 pb-[calc(0.9rem+var(--sab))] border-t border-white/10 bg-[#0C1917]/80">
           {isBuyDecision ? (
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => dispatchAction({ type: 'DECLINE_PROPERTY', playerId: currentPlayer.id })}
-                className="min-h-12 py-3 rounded-2xl bg-[#0C1917] hover:bg-[#19332F] border border-white/15 font-bold text-sm text-slate-100"
+                className="min-h-12 py-3 rounded-2xl bg-[#132623] hover:bg-[#19332F] border border-white/15 font-bold text-sm text-slate-100"
               >
                 {gameState.houseRules.noAuction ? 'Lewati' : 'Lelang Properti'}
               </button>
@@ -381,7 +407,7 @@ export function PropertyCardModal() {
             <button
               type="button"
               onClick={() => setInspectedTile(null)}
-              className="w-full min-h-12 py-3 rounded-2xl bg-[#0C1917] hover:bg-[#19332F] border border-white/20 font-bold text-sm sm:text-base text-white"
+              className="w-full min-h-12 py-3 rounded-2xl bg-[#132623] hover:bg-[#19332F] border border-white/20 font-bold text-sm sm:text-base text-white"
             >
               Tutup
             </button>

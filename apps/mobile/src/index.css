@@ -38,6 +38,14 @@ body,
   padding-right: var(--sar);
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @keyframes popIn {
   0% {
     opacity: 0;

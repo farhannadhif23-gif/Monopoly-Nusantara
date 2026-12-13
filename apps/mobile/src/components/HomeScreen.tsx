@@ -156,11 +156,13 @@ export function HomeScreen() {
                 <div className="text-sm font-bold">Lanjutkan Permainan Tersimpan</div>
                 <div className="text-xs text-emerald-100">
                   Giliran #{savedMatch.gameState.turnNumber} • Mode{' '}
-                  {savedMatch.gameState.mode === 'express_party'
-                    ? 'Express Party'
-                    : savedMatch.gameState.mode === 'quick'
-                      ? 'Quick'
-                      : 'Klasik'}
+                  {savedMatch.gameState.mode === 'oligarki'
+                    ? '🏛️ Oligarki'
+                    : savedMatch.gameState.mode === 'express_party'
+                      ? 'Express Party'
+                      : savedMatch.gameState.mode === 'quick'
+                        ? 'Quick'
+                        : 'Klasik'}
                   {savedMatch.playType === 'party_local' ? ' • Mabar 1 HP' : ''}
                 </div>
               </div>
@@ -206,8 +208,8 @@ export function HomeScreen() {
         </div>
       </div>
 
-      <footer className="relative text-[11px] text-emerald-200/65 pb-2 text-center">
-        40 Kota Nusantara • Mata Uang Rupiah • Lelang, Trade, Quick Mode &amp; House Rules
+      <footer className="relative text-[11px] text-emerald-200/75 pb-2 text-center">
+        40 Kota Nusantara • Mata Uang Rupiah • 🏛️ Mode Oligarki (BARU), Quick Mode, Mabar 1 HP &amp; Online
       </footer>
 
       {/* Quick Rules & Guide Modal */}
@@ -247,8 +249,18 @@ export function HomeScreen() {
                   game berakhir segera setelah ada 1 pemain bangkrut!
                 </p>
               </div>
+              <div className="bg-rose-950/45 rounded-2xl p-3 space-y-1 border border-rose-400/40">
+                <div className="font-bold text-rose-300">3. 🏛️ Mode Oligarki: Perang Anggaran (BARU)</div>
+                <p>
+                  • Modal Rp 15 jt + 2 tanah awal, 3 Rumah = Hotel, dan <b>Inflasi APBN</b> naik tiap 3 ronde.
+                  <br />• <b>Sertifikat Ganda:</b> Rebut tanah lawan (1.6×) lewat Sidang Sengketa Banding 10 detik!
+                  <br />• <b>Ruang Lobi Gelap:</b> 5 trik satir (Kriminalisasi, Proyek Mangkrak, Pungli 3×, Dadu Magnet ±1,
+                  Bekingan), <b>Dana Talangan (+25%)</b>, <b>Koalisi &amp; Pecah Kongsi</b>, serta <b>Taruhan Netizen</b>.
+                  <br />• Hati-hati <b>Meteran Korupsi 100 (TARGET OTT)</b>: lempar dadu total 7 → kena OTT + Rutan!
+                </p>
+              </div>
               <div className="bg-[#0C1917]/80 rounded-2xl p-3 space-y-1 border border-white/10">
-                <div className="font-bold text-sky-300">3. Lelang, Trade &amp; Kontrol 3D</div>
+                <div className="font-bold text-sky-300">4. Lelang, Trade &amp; Kontrol 3D</div>
                 <p>
                   • Menolak beli properti memicu <b>Lelang</b> terbuka (kecuali House Rule Tanpa Lelang aktif).
                   <br />• Gunakan tombol <b>Kelola</b> untuk membangun/gadai, <b>Trade</b> untuk bertukar aset, atau

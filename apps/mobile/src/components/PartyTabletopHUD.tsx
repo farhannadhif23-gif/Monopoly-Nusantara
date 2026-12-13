@@ -70,6 +70,7 @@ export function PartyTabletopHUD() {
     rolling,
     diceReveal,
     isAnimatingMove,
+    preMoveSnapshot,
     partyTurnTimerSec,
     partyCameraFollow,
     togglePartyCameraFollow,
@@ -180,9 +181,13 @@ export function PartyTabletopHUD() {
   if (!gameState) return null;
 
   const isBusy = rolling || diceReveal || isAnimatingMove;
+  const hideLiveSpoilers = Boolean(preMoveSnapshot && isBusy);
   const hasAnyAI = gameState.players.some((p) => p.isAI);
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
-  const currentTile = BOARD_TILES[currentPlayer.position];
+  const displayTileIdx = hideLiveSpoilers
+    ? (preMoveSnapshot!.posByPlayer[currentPlayer.id] ?? currentPlayer.position)
+    : currentPlayer.position;
+  const currentTile = BOARD_TILES[displayTileIdx];
   const partyRemainingMs = gameState.partyDeadline ? Math.max(0, gameState.partyDeadline - nowMs) : null;
 
   return (
@@ -403,7 +408,12 @@ export function PartyTabletopHUD() {
                         {pHasCoalition && !p.bankrupt && <span className="text-[9px]">🤝</span>}
                       </div>
                       <div className="flex items-center gap-1.5 text-[11px]">
-                        <span className="font-extrabold text-amber-300">{formatRupiah(p.cash, true)}</span>
+                        <span className="font-extrabold text-amber-300">
+                          {formatRupiah(
+                            hideLiveSpoilers ? (preMoveSnapshot!.cashByPlayer[p.id] ?? p.cash) : p.cash,
+                            true,
+                          )}
+                        </span>
                         <span className="text-[10px] text-slate-300">🏠{pProps.length}</span>
                         {monopolyCount > 0 && <span className="text-[10px] text-amber-300 font-bold">★{monopolyCount}</span>}
                       </div>

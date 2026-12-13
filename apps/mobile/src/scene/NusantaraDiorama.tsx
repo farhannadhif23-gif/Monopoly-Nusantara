@@ -53,10 +53,10 @@ const INNER_PALM_TREES: Array<{ pos: [number, number, number]; scale: number }> 
 const ALL_PALM_TREES = [...OUTER_PALM_TREES, ...INNER_PALM_TREES];
 const SEABIRD_ANGLES = [0, 1.1, 2.5, 4.2] as const;
 const SKY_CLOUDS = [
-  { pos: [6.5, 0, -5.5] as [number, number, number], scale: 1.15, rotY: 0.3 },
-  { pos: [-7.2, 0.4, 4.8] as [number, number, number], scale: 1.25, rotY: 2.1 },
-  { pos: [1.5, 0.2, 8.2] as [number, number, number], scale: 1.08, rotY: 4.0 },
-  { pos: [-4.8, 0.5, -7.8] as [number, number, number], scale: 1.2, rotY: 5.2 },
+  { pos: [11.2, 0.2, -9.2] as [number, number, number], scale: 1.2, rotY: 0.3 },
+  { pos: [-11.8, 0.5, 8.8] as [number, number, number], scale: 1.3, rotY: 2.1 },
+  { pos: [9.8, 0.3, 11.2] as [number, number, number], scale: 1.15, rotY: 4.0 },
+  { pos: [-10.4, 0.6, -11.0] as [number, number, number], scale: 1.25, rotY: 5.2 },
 ] as const;
 
 function InstancedPalmTrees() {
@@ -537,24 +537,16 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
         </group>
       )}
 
-      {/* NW Background: Twin Volcanic Ridge (Gunung Agung & Rinjani) + Organic Savanna Island */}
+      {/* NW Background: Twin Volcanic Ridge (Gunung Agung & Rinjani) + Layered Island */}
       <group position={[-11.8, -0.35, -11.8]} scale={1.35}>
-        <SafeModel
-          fallback={
-            <mesh receiveShadow>
-              <cylinderGeometry args={[2.6, 3.3, 0.44, 16]} />
-              <meshStandardMaterial color="#15803D" roughness={0.85} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauTebingSavana}
-            position={[0, -0.26, 0]}
-            rotation={[0, 0.4, 0]}
-            scale={3.1}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh position={[0, -0.05, 0]} receiveShadow>
+          <cylinderGeometry args={[3.15, 3.65, 0.22, 18]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.92} />
+        </mesh>
+        <mesh position={[0, 0.08, 0]} receiveShadow>
+          <cylinderGeometry args={[2.65, 3.15, 0.34, 16]} />
+          <meshStandardMaterial color="#15803D" roughness={0.85} />
+        </mesh>
         <SafeModel
           fallback={
             <>
@@ -580,24 +572,16 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
         </SafeModel>
       </group>
 
-      {/* NE Background: Mercusuar Nusantara (mercusuar.glb + Organic Sandy Island) */}
+      {/* NE Background: Mercusuar Nusantara (mercusuar.glb + Sandy Shore Island) */}
       <group position={[11.6, -0.35, -11.2]} scale={1.25}>
-        <SafeModel
-          fallback={
-            <mesh receiveShadow>
-              <cylinderGeometry args={[2.1, 2.7, 0.42, 14]} />
-              <meshStandardMaterial color="#FDE68A" roughness={0.9} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauPantaiPasir}
-            position={[0, -0.02, 0]}
-            rotation={[0, 1.2, 0]}
-            scale={2.75}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh receiveShadow>
+          <cylinderGeometry args={[2.15, 2.75, 0.42, 16]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.24, 0]} receiveShadow>
+          <cylinderGeometry args={[1.65, 2.0, 0.28, 14]} />
+          <meshStandardMaterial color="#16A34A" roughness={0.85} />
+        </mesh>
         <SafeModel
           fallback={
             <mesh position={[0, 1.3, 0]} castShadow>
@@ -683,24 +667,16 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
         </mesh>
       </group>
 
-      {/* SE Background: Pura Meru & Candi Bentar Bali Island (pura_bali.glb + Organic Sandy Island) */}
+      {/* SE Background: Pura Meru & Candi Bentar Bali Island (pura_bali.glb + Sandy Beach Island) */}
       <group position={[11.6, -0.35, 11.4]} scale={1.3}>
-        <SafeModel
-          fallback={
-            <mesh receiveShadow>
-              <cylinderGeometry args={[2.3, 2.8, 0.4, 14]} />
-              <meshStandardMaterial color="#15803D" roughness={0.85} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauPantaiPasir}
-            position={[0, -0.18, 0]}
-            rotation={[0, 2.5, 0]}
-            scale={2.8}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh position={[0, -0.06, 0]} receiveShadow>
+          <cylinderGeometry args={[2.65, 3.05, 0.22, 16]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.06, 0]} receiveShadow>
+          <cylinderGeometry args={[2.3, 2.68, 0.34, 16]} />
+          <meshStandardMaterial color="#15803D" roughness={0.85} />
+        </mesh>
         <SafeModel
           fallback={
             <mesh position={[0, 0.5, 0]} castShadow>
@@ -724,53 +700,46 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
       </group>
 
       {/* 4 Cardinal Cultural Background Landmarks */}
-      {/* North: Kaldera Danau Toba, Pulau Samosir & Rumah Bolon Batak (pulau_danau_toba.glb) */}
+      {/* North: Kaldera Danau Toba, Pulau Samosir & Rumah Bolon Batak */}
       <group position={[0, -0.38, -14.8]} scale={1.3}>
-        <SafeModel
-          fallback={
-            <>
-              <mesh receiveShadow>
-                <cylinderGeometry args={[2.4, 3.1, 0.42, 16]} />
-                <meshStandardMaterial color="#15803D" roughness={0.85} />
-              </mesh>
-              <mesh position={[-0.55, 0.22, 0.35]} rotation={[-Math.PI / 2, 0, 0]}>
-                <circleGeometry args={[0.92, 18]} />
-                <meshStandardMaterial color="#0284C7" roughness={0.18} metalness={0.25} />
-              </mesh>
-            </>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauDanauToba}
-            position={[0, -0.02, 0]}
-            scale={1.08}
-            castShadow={false}
-            isWarmLit={isWarmLit}
-            glowMaterialNames={['BolonWin']}
-            dayEmissive={0.45}
-            warmEmissive={2.8}
-          />
-        </SafeModel>
+        <mesh position={[0, -0.04, 0]} receiveShadow>
+          <cylinderGeometry args={[2.8, 3.3, 0.22, 18]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.08, 0]} receiveShadow>
+          <cylinderGeometry args={[2.4, 2.9, 0.36, 16]} />
+          <meshStandardMaterial color="#15803D" roughness={0.85} />
+        </mesh>
+        <mesh position={[-0.55, 0.27, 0.35]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.92, 18]} />
+          <meshStandardMaterial color="#0284C7" roughness={0.18} metalness={0.25} />
+        </mesh>
+        <group position={[0.85, 0.25, -0.25]}>
+          <mesh position={[0, 0.24, 0]} castShadow={false}>
+            <boxGeometry args={[0.68, 0.34, 0.5]} />
+            <meshStandardMaterial color="#78350F" roughness={0.75} />
+          </mesh>
+          <mesh position={[0, 0.25, 0.26]}>
+            <planeGeometry args={[0.36, 0.14]} />
+            <meshStandardMaterial color="#FEF08A" emissive="#FACC15" emissiveIntensity={isWarmLit ? 1.8 : 0.25} />
+          </mesh>
+          <mesh position={[0, 0.54, 0]} rotation={[0, Math.PI / 4, 0]} castShadow={false}>
+            <coneGeometry args={[0.54, 0.42, 4]} />
+            <meshStandardMaterial color="#1E293B" roughness={0.65} />
+          </mesh>
+        </group>
       </group>
 
-      {/* South: Pelabuhan Sunda Kelapa Harbor & Spice Pier (dermaga_sunda_kelapa.glb + Organic Sandy Island) */}
+      {/* South: Pelabuhan Sunda Kelapa Harbor & Spice Pier (dermaga_sunda_kelapa.glb) */}
       <group position={[0, -0.38, 14.8]} scale={1.22}>
-        <SafeModel
-          fallback={
-            <mesh receiveShadow>
-              <cylinderGeometry args={[2.1, 2.7, 0.38, 14]} />
-              <meshStandardMaterial color="#FDE68A" roughness={0.9} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauPantaiPasir}
-            position={[0, -0.06, 0]}
-            rotation={[0, -0.6, 0]}
-            scale={2.75}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh receiveShadow>
+          <cylinderGeometry args={[2.15, 2.75, 0.38, 16]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.2, -0.2]} receiveShadow>
+          <cylinderGeometry args={[1.55, 1.85, 0.24, 14]} />
+          <meshStandardMaterial color="#16A34A" roughness={0.85} />
+        </mesh>
         {/* Wooden Harbor Pier with Lanterns & Cargo */}
         <SafeModel
           fallback={
@@ -803,24 +772,16 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
         </mesh>
       </group>
 
-      {/* West: Pulau Komodo Sanctuary & Naga Komodo Guardian (pulau_tebing_savana.glb + bukit_komodo.glb + patung_komodo.glb) */}
+      {/* West: Pulau Komodo Sanctuary & Naga Komodo Guardian (bukit_komodo.glb + patung_komodo.glb) */}
       <group position={[-14.8, -0.38, 0]} scale={1.28}>
-        <SafeModel
-          fallback={
-            <mesh receiveShadow>
-              <cylinderGeometry args={[2.2, 2.8, 0.4, 14]} />
-              <meshStandardMaterial color="#65A30D" roughness={0.88} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauTebingSavana}
-            position={[0, -0.25, 0]}
-            rotation={[0, 1.7, 0]}
-            scale={2.85}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh position={[0, -0.05, 0]} receiveShadow>
+          <cylinderGeometry args={[2.6, 3.05, 0.22, 16]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.06, 0]} receiveShadow>
+          <cylinderGeometry args={[2.2, 2.65, 0.34, 16]} />
+          <meshStandardMaterial color="#65A30D" roughness={0.88} />
+        </mesh>
         <SafeModel
           fallback={
             <mesh position={[-0.65, 0.65, -0.45]} castShadow>
@@ -856,24 +817,16 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
         </SafeModel>
       </group>
 
-      {/* East: Prambanan Temple Complex (pulau_tebing_savana.glb + candi_prambanan.glb) */}
+      {/* East: Prambanan Temple Complex (candi_prambanan.glb) */}
       <group position={[14.8, -0.38, 0]} scale={1.3}>
-        <SafeModel
-          fallback={
-            <mesh receiveShadow>
-              <cylinderGeometry args={[2.3, 2.95, 0.42, 14]} />
-              <meshStandardMaterial color="#15803D" roughness={0.85} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauTebingSavana}
-            position={[0, -0.24, 0]}
-            rotation={[0, -1.1, 0]}
-            scale={2.9}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh position={[0, -0.05, 0]} receiveShadow>
+          <cylinderGeometry args={[2.7, 3.15, 0.22, 16]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.06, 0]} receiveShadow>
+          <cylinderGeometry args={[2.3, 2.75, 0.36, 16]} />
+          <meshStandardMaterial color="#15803D" roughness={0.85} />
+        </mesh>
         <SafeModel
           fallback={
             <mesh position={[0, 0.65, 0]} castShadow>
@@ -930,10 +883,10 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
       </group>
 
       {/* Floating Nusantara Hot Air Balloons / Lampion Framing the Background (balon_udara.glb) */}
-      <HotAirBalloon position={[-9.2, 3.6, -4.5]} color="#E11D48" stripeColor="#FACC15" phaseOffset={0} isWarmLit={isWarmLit} />
-      <HotAirBalloon position={[9.5, 4.1, -3.2]} color="#0284C7" stripeColor="#FDE68A" phaseOffset={2.1} isWarmLit={isWarmLit} />
-      <HotAirBalloon position={[-8.8, 3.9, 6.2]} color="#059669" stripeColor="#FACC15" phaseOffset={4.2} isWarmLit={isWarmLit} />
-      <HotAirBalloon position={[8.6, 3.5, 6.8]} color="#F97316" stripeColor="#FEF08A" phaseOffset={1.3} isWarmLit={isWarmLit} />
+      <HotAirBalloon position={[-10.4, 4.5, -5.2]} color="#E11D48" stripeColor="#FACC15" phaseOffset={0} isWarmLit={isWarmLit} />
+      <HotAirBalloon position={[10.2, 4.4, -3.8]} color="#0284C7" stripeColor="#FDE68A" phaseOffset={2.1} isWarmLit={isWarmLit} />
+      <HotAirBalloon position={[-9.6, 4.2, 6.8]} color="#059669" stripeColor="#FACC15" phaseOffset={4.2} isWarmLit={isWarmLit} />
+      <HotAirBalloon position={[9.4, 4.0, 7.2]} color="#F97316" stripeColor="#FEF08A" phaseOffset={1.3} isWarmLit={isWarmLit} />
 
       {/* Circling Coastal Seabirds (GPU-Instanced Elang Laut Nusantara — burung_laut.glb) */}
       <group ref={birdsRef} position={[0, 4.2, 0]}>
@@ -973,33 +926,15 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
         <InstancedLotusLanterns isNight={isNight} isSunset={isSunset} />
       </group>
 
-      {/* Main Central Island (Java / Nusantara Heart — pulau_pusat_nusantara.glb) */}
-      <SafeModel
-        fallback={
-          <>
-            <mesh position={[0, 0.14, 0]} receiveShadow castShadow>
-              <cylinderGeometry args={[2.35, 2.55, 0.24, 24]} />
-              <meshStandardMaterial color="#22C55E" roughness={0.8} />
-            </mesh>
-            <mesh position={[0, 0.06, 0]} receiveShadow>
-              <cylinderGeometry args={[2.55, 2.72, 0.1, 24]} />
-              <meshStandardMaterial color="#FDE68A" roughness={0.9} />
-            </mesh>
-          </>
-        }
-      >
-        <GlbLandmark
-          url={MODEL_URLS.pulauPusatNusantara}
-          position={[0, 0.04, 0]}
-          scale={1}
-          castShadow={false}
-          receiveShadow
-          isWarmLit={isWarmLit}
-          glowMaterialNames={['ParkLampGlow']}
-          dayEmissive={0.25}
-          warmEmissive={3.2}
-        />
-      </SafeModel>
+      {/* Main Central Island (Java / Nusantara Heart) */}
+      <mesh position={[0, 0.14, 0]} receiveShadow castShadow={!isEco}>
+        <cylinderGeometry args={[2.35, 2.55, 0.24, 24]} />
+        <meshStandardMaterial color="#22C55E" roughness={0.8} />
+      </mesh>
+      <mesh position={[0, 0.06, 0]} receiveShadow>
+        <cylinderGeometry args={[2.55, 2.72, 0.1, 24]} />
+        <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+      </mesh>
 
       {/* Circular Elevated Viaduct & Kereta Cepat Whoosh (kereta_whoosh.glb) */}
       <mesh position={[0, 0.25, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
@@ -1057,22 +992,14 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
 
       {/* Candi Borobudur (Northwest Island — candi_borobudur.glb) */}
       <group position={[-3.0, 0.1, -2.75]}>
-        <SafeModel
-          fallback={
-            <mesh position={[0, 0, 0]} receiveShadow>
-              <cylinderGeometry args={[0.8, 0.94, 0.16, 14]} />
-              <meshStandardMaterial color="#4ADE80" roughness={0.85} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauPantaiPasir}
-            position={[0, -0.05, 0]}
-            rotation={[0, 0.5, 0]}
-            scale={0.96}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh position={[0, -0.04, 0]} receiveShadow>
+          <cylinderGeometry args={[0.92, 1.04, 0.08, 16]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.02, 0]} receiveShadow>
+          <cylinderGeometry args={[0.8, 0.94, 0.14, 16]} />
+          <meshStandardMaterial color="#4ADE80" roughness={0.85} />
+        </mesh>
         <SafeModel
           fallback={
             <mesh position={[0, 0.25, 0]} castShadow>
@@ -1096,22 +1023,14 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
 
       {/* Gunung Berapi Nusantara (Bromo / Merapi — gunung_berapi.glb) on Northeast Island */}
       <group position={[3.0, 0.1, -2.75]}>
-        <SafeModel
-          fallback={
-            <mesh receiveShadow>
-              <cylinderGeometry args={[0.78, 0.92, 0.16, 14]} />
-              <meshStandardMaterial color="#22C55E" roughness={0.85} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauTebingSavana}
-            position={[0, -0.07, 0]}
-            rotation={[0, 1.9, 0]}
-            scale={0.95}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh position={[0, -0.04, 0]} receiveShadow>
+          <cylinderGeometry args={[0.9, 1.02, 0.08, 16]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.02, 0]} receiveShadow>
+          <cylinderGeometry args={[0.78, 0.92, 0.14, 16]} />
+          <meshStandardMaterial color="#22C55E" roughness={0.85} />
+        </mesh>
         <SafeModel
           fallback={
             <>
@@ -1167,22 +1086,14 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
 
       {/* Modern Jakarta SCBD Skyline (Southeast Island — kota_scbd.glb) */}
       <group position={[3.0, 0.1, 2.75]}>
-        <SafeModel
-          fallback={
-            <mesh position={[0, 0, 0]} receiveShadow>
-              <cylinderGeometry args={[0.8, 0.94, 0.16, 14]} />
-              <meshStandardMaterial color="#34D399" roughness={0.85} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauPantaiPasir}
-            position={[0, -0.05, 0]}
-            rotation={[0, 3.1, 0]}
-            scale={0.96}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh position={[0, -0.04, 0]} receiveShadow>
+          <cylinderGeometry args={[0.92, 1.04, 0.08, 16]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.02, 0]} receiveShadow>
+          <cylinderGeometry args={[0.8, 0.94, 0.14, 16]} />
+          <meshStandardMaterial color="#34D399" roughness={0.85} />
+        </mesh>
         <SafeModel
           fallback={
             <mesh position={[0, 0.48, 0]} castShadow>
@@ -1206,22 +1117,14 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
 
       {/* Rumah Gadang Minang (Southwest Island — rumah_gadang.glb) */}
       <group position={[-3.0, 0.1, 2.75]}>
-        <SafeModel
-          fallback={
-            <mesh receiveShadow>
-              <cylinderGeometry args={[0.78, 0.92, 0.16, 14]} />
-              <meshStandardMaterial color="#4ADE80" roughness={0.85} />
-            </mesh>
-          }
-        >
-          <GlbLandmark
-            url={MODEL_URLS.pulauPantaiPasir}
-            position={[0, -0.05, 0]}
-            rotation={[0, 4.4, 0]}
-            scale={0.95}
-            castShadow={false}
-          />
-        </SafeModel>
+        <mesh position={[0, -0.04, 0]} receiveShadow>
+          <cylinderGeometry args={[0.9, 1.02, 0.08, 16]} />
+          <meshStandardMaterial color="#FDE68A" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.02, 0]} receiveShadow>
+          <cylinderGeometry args={[0.78, 0.92, 0.14, 16]} />
+          <meshStandardMaterial color="#4ADE80" roughness={0.85} />
+        </mesh>
         <SafeModel
           fallback={
             <mesh position={[-0.08, 0.28, 0]} castShadow>
@@ -1237,11 +1140,12 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
             scale={0.56}
             castShadow={!isEco}
             isWarmLit={isWarmLit}
-            glowMaterialNames={['GadangWinGlow']}
-            dayEmissive={0.5}
-            warmEmissive={2.8}
+            glowMaterialNames={['GadangWinGlow', 'GadangGoldTrim']}
+            dayEmissive={0.45}
+            warmEmissive={3.2}
           />
         </SafeModel>
+        {isNight && <pointLight position={[0.1, 0.65, 0.25]} intensity={0.75} color="#FDE68A" distance={2.8} />}
       </group>
 
       {/* GPU-Instanced PBR Palm Trees (Inner 5 cast shadows on High; Outer 13 skip shadow pass) */}
@@ -1288,8 +1192,8 @@ export const NusantaraDiorama = memo(function NusantaraDiorama({
         </mesh>
       </group>
 
-      {/* Drifting Stylized Cumulus Clouds high in the Nusantara Sky (awan_nusantara.glb — 1 instanced DC) */}
-      <group ref={cloudsRef} position={[0, 4.6, 0]}>
+      {/* Drifting Stylized Cumulus Clouds high in the Nusantara Sky (awan_nusantara.glb — clear of board!) */}
+      <group ref={cloudsRef} position={[0, 5.6, 0]}>
         <SafeModel fallback={<InstancedClouds isNight={isNight} />}>
           <GlbInstancedClouds clouds={SKY_CLOUDS} isNight={isNight} />
         </SafeModel>

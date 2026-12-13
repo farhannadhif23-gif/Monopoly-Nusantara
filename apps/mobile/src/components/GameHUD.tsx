@@ -67,6 +67,7 @@ export function GameHUD() {
     rolling,
     diceReveal,
     isAnimatingMove,
+    preMoveSnapshot,
     cameraMode,
     setCameraMode,
     triggerCameraFocus,
@@ -170,6 +171,7 @@ export function GameHUD() {
   const isCurrentPlayerOffline = isPlayerOffline(currentPlayer);
 
   const isBusy = rolling || diceReveal || isAnimatingMove || Boolean(pendingRollActionId);
+  const hideLiveSpoilers = Boolean(preMoveSnapshot && (rolling || diceReveal || isAnimatingMove));
   const turnSecondsLeft =
     playType === 'online' && room?.turnDeadline
       ? Math.max(0, Math.ceil((room.turnDeadline - nowMs) / 1000))
@@ -181,7 +183,11 @@ export function GameHUD() {
     ? Object.values(gameState.properties).filter((pr) => pr.ownerId === highlightedOwner.id).length
     : 0;
 
-  const currentTile = BOARD_TILES[currentPlayer.position];
+  const displayedPosition =
+    hideLiveSpoilers && preMoveSnapshot?.posByPlayer[currentPlayer.id] !== undefined
+      ? preMoveSnapshot.posByPlayer[currentPlayer.id]
+      : currentPlayer.position;
+  const currentTile = BOARD_TILES[displayedPosition];
   const canManageOrTrade =
     !isBusy && isMyTurn && (gameState.phase === 'WAITING_ROLL' || gameState.phase === 'TURN_END');
   const canGaruda = !isBusy && isMyTurn && canUseGarudaReroll(gameState, currentPlayer.id);
@@ -221,11 +227,11 @@ export function GameHUD() {
   return (
     <>
       {/* Top Overlay: Compact Marmalade-style Player Strip + Essential Controls */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-pad p-1.5 sm:p-2.5 flex flex-col gap-1 sm:gap-2">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 pt-[max(0.375rem,var(--sat))] pl-[max(0.375rem,var(--sal))] pr-[max(0.375rem,var(--sar))] pb-1.5 sm:pt-[max(0.625rem,var(--sat))] sm:pl-[max(0.625rem,var(--sal))] sm:pr-[max(0.625rem,var(--sar))] sm:pb-2.5 flex flex-col gap-1 sm:gap-2">
         <div ref={topHudRef} className="flex flex-col gap-1 sm:gap-2">
           <div className="flex flex-row items-start justify-between gap-1.5 sm:gap-2">
           {/* 4 Player Strip (ultra-slim pills on mobile; richer portfolio preview on sm+) */}
-          <div className="pointer-events-auto flex gap-1 sm:gap-1.5 overflow-x-auto flex-1 min-w-0 sm:max-w-[70%] pb-0.5">
+          <div className="pointer-events-auto flex gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0 sm:max-w-[70%] pb-0.5">
             {gameState.players.map((p, idx) => {
               const active = idx === gameState.currentPlayerIndex;
               const pProps = Object.values(gameState.properties).filter((pr) => pr.ownerId === p.id);
@@ -235,7 +241,13 @@ export function GameHUD() {
               );
               const isHighlighted = highlightedOwnerId === p.id;
               const isOffline = isPlayerOffline(p);
-              const latestDelta = [...cashPopups].reverse().find((c) => c.playerId === p.id);
+              const latestDelta = hideLiveSpoilers
+                ? undefined
+                : [...cashPopups].reverse().find((c) => c.playerId === p.id);
+              const displayedCash =
+                hideLiveSpoilers && preMoveSnapshot?.cashByPlayer[p.id] !== undefined
+                  ? preMoveSnapshot.cashByPlayer[p.id]
+                  : p.cash;
               const activeBubble = playerBubbles.find((b) => b.playerId === p.id);
               const isOligarki = gameState.mode === 'oligarki';
               const pCorruption = p.corruption ?? 0;
@@ -332,7 +344,7 @@ export function GameHUD() {
                     </div>
                     <div className="flex items-center gap-1 mt-0.5">
                       <span className="text-[11px] font-extrabold text-amber-300 leading-tight">
-                        {formatRupiah(p.cash, true)}
+                        {formatRupiah(displayedCash, true)}
                       </span>
                       {latestDelta && (
                         <span
@@ -415,7 +427,7 @@ export function GameHUD() {
                 title={`Kecepatan AI: ${aiSpeed === 3 ? '3x Turbo' : `${aiSpeed}x`}`}
                 aria-label={`Ubah kecepatan AI, saat ini ${aiSpeed}x`}
                 aria-pressed={aiSpeed > 1}
-                className={`px-1.5 py-1.5 sm:px-2 sm:py-2 rounded-lg sm:rounded-xl border text-[10px] sm:text-[11px] font-bold flex items-center gap-0.5 ${
+                className={`min-h-9 min-w-9 sm:min-h-0 sm:min-w-0 justify-center px-2 py-1.5 sm:px-2 sm:py-2 rounded-lg sm:rounded-xl border text-[10px] sm:text-[11px] font-bold flex items-center gap-0.5 ${
                   aiSpeed === 3
                     ? 'bg-amber-400/30 border-amber-400 text-amber-200 shadow-sm shadow-amber-500/20'
                     : aiSpeed === 2
@@ -463,7 +475,7 @@ export function GameHUD() {
               onClick={cycleCamera}
               title={`Kamera: ${cameraLabel[cameraMode]}`}
               aria-label={`Ganti sudut kamera, saat ini ${cameraLabel[cameraMode]}`}
-              className="p-1.5 sm:px-2 sm:py-2 rounded-lg sm:rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200 hover:bg-[#132623] flex items-center gap-1 text-[11px] font-bold"
+              className="min-h-9 min-w-9 sm:min-h-0 sm:min-w-0 justify-center p-2 sm:px-2 sm:py-2 rounded-lg sm:rounded-xl bg-[#0C1917]/85 border border-white/15 text-slate-200 hover:bg-[#132623] flex items-center gap-1 text-[11px] font-bold"
             >
               <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">{cameraLabel[cameraMode]}</span>
@@ -495,7 +507,7 @@ export function GameHUD() {
                 type="button"
                 onClick={() => setShowChatDrawer(true)}
                 aria-label="Buka obrolan"
-                className="relative p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-[#0C1917]/85 border border-white/15 text-sky-300"
+                className="relative min-h-9 min-w-9 sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 sm:p-2 rounded-lg sm:rounded-xl bg-[#0C1917]/85 border border-white/15 text-sky-300"
               >
                 <MessageCircle className="w-4 h-4" />
                 {unreadChat > 0 && (
@@ -510,7 +522,7 @@ export function GameHUD() {
               onClick={() => setShowAudioModal(true)}
               title="Menu & Pengaturan"
               aria-label="Buka menu dan pengaturan"
-              className="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-[#0C1917]/85 border border-white/15 text-amber-200 hover:bg-[#132623]"
+              className="min-h-9 min-w-9 sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 sm:p-2 rounded-lg sm:rounded-xl bg-[#0C1917]/85 border border-white/15 text-amber-200 hover:bg-[#132623]"
             >
               <Settings className="w-4 h-4 sm:hidden" />
               <SlidersHorizontal className="w-4 h-4 hidden sm:block" />
@@ -532,7 +544,7 @@ export function GameHUD() {
           gameState.mode === 'oligarki' ||
           gameState.activeEvent ||
           (gameState.houseRules.freeParkingPot && gameState.freeParkingPot > 0)) && (
-          <div className="flex sm:hidden items-center gap-1 overflow-x-auto pb-0.5">
+          <div className="flex sm:hidden items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
             {highlightedOwner && (
               <button
                 type="button"
@@ -571,7 +583,9 @@ export function GameHUD() {
           >
             <ScrollText className="w-3 h-3 text-amber-300 shrink-0" />
             <span className="truncate">
-              {gameState.logs[gameState.logs.length - 1] ?? `Giliran ${currentPlayer.name}`}
+              {hideLiveSpoilers && preMoveSnapshot
+                ? (preMoveSnapshot.lastLog ?? `Giliran ${currentPlayer.name}`)
+                : (gameState.logs[gameState.logs.length - 1] ?? `Giliran ${currentPlayer.name}`)}
             </span>
           </button>
           <div className="flex items-center gap-1.5">
@@ -1011,7 +1025,7 @@ export function GameHUD() {
       )}
 
       {/* Bottom Action Bar (Compact Single-Row Thumb-Friendly Mobile Controls) */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 safe-pad p-2 sm:p-3 flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-2">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 pt-2 pl-[max(0.5rem,var(--sal))] pr-[max(0.5rem,var(--sar))] pb-[max(0.75rem,var(--sab))] sm:pt-3 sm:pl-[max(0.75rem,var(--sal))] sm:pr-[max(0.75rem,var(--sar))] sm:pb-[max(0.75rem,var(--sab))] flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-2">
         {/* Compact Active Tile & Dice Readout */}
         <div
           className={`pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full sm:rounded-2xl bg-[#0C1917]/90 border backdrop-blur-md text-[11px] sm:text-xs shadow-lg max-w-[94vw] ${
@@ -1087,7 +1101,7 @@ export function GameHUD() {
             onClick={() => setShowEmotePicker((v) => !v)}
             aria-label="Kirim reaksi emote"
             aria-expanded={showEmotePicker}
-            className={`p-2 sm:p-2.5 rounded-xl sm:rounded-2xl border backdrop-blur-md transition cursor-pointer ${
+            className={`min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 sm:p-2.5 rounded-xl sm:rounded-2xl border backdrop-blur-md transition cursor-pointer ${
               showEmotePicker
                 ? 'bg-amber-400/25 border-amber-400 text-amber-200'
                 : 'bg-[#0C1917]/85 border-white/15 text-amber-200/90 hover:bg-[#132623]'
@@ -1100,7 +1114,7 @@ export function GameHUD() {
               <button
                 type="button"
                 onClick={() => setShowManageModal(true)}
-                className="flex items-center gap-1 sm:gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-[#132623]/95 hover:bg-[#19332F] border border-emerald-400/30 text-[11px] sm:text-xs font-bold shadow-lg"
+                className="min-h-10 sm:min-h-0 flex items-center gap-1 sm:gap-1.5 px-3 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-[#132623]/95 hover:bg-[#19332F] border border-emerald-400/30 text-[11px] sm:text-xs font-bold shadow-lg"
               >
                 <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" /> Kelola
               </button>
@@ -1110,7 +1124,7 @@ export function GameHUD() {
                   extendOnlineTradeTime();
                   setShowTradeModal(true);
                 }}
-                className="flex items-center gap-1 sm:gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-[#132623]/95 hover:bg-[#19332F] border border-sky-400/30 text-[11px] sm:text-xs font-bold shadow-lg"
+                className="min-h-10 sm:min-h-0 flex items-center gap-1 sm:gap-1.5 px-3 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-[#132623]/95 hover:bg-[#19332F] border border-sky-400/30 text-[11px] sm:text-xs font-bold shadow-lg"
               >
                 <Handshake className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400" />
                 <span>Trade</span>
@@ -1124,7 +1138,7 @@ export function GameHUD() {
                 <button
                   type="button"
                   onClick={() => setShowOligarkiModal(true)}
-                  className="flex items-center gap-1 sm:gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#3B1D0E] to-rose-950 hover:from-rose-900 hover:to-rose-950 border border-rose-400/60 text-amber-200 text-[11px] sm:text-xs font-extrabold shadow-lg"
+                  className="min-h-10 sm:min-h-0 flex items-center gap-1 sm:gap-1.5 px-3 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#3B1D0E] to-rose-950 hover:from-rose-900 hover:to-rose-950 border border-rose-400/60 text-amber-200 text-[11px] sm:text-xs font-extrabold shadow-lg"
                 >
                   <Landmark className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-300" />
                   <span>Lobi</span>
@@ -1151,7 +1165,7 @@ export function GameHUD() {
                       tileIndex: offer.tileIndex,
                     })
                   }
-                  className="px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 disabled:opacity-45 text-white font-extrabold text-[11px] sm:text-xs shadow-xl border border-amber-200/50 animate-pop-in"
+                  className="min-h-10 sm:min-h-0 px-3 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 disabled:opacity-45 text-white font-extrabold text-[11px] sm:text-xs shadow-xl border border-amber-200/50 animate-pop-in"
                 >
                   📜 Takeover ({formatRupiah(offer.offerAmount, true)})
                 </button>
@@ -1165,7 +1179,7 @@ export function GameHUD() {
                   type="button"
                   disabled={isBusy}
                   onClick={() => dispatchAction({ type: 'USE_JAIL_CARD', playerId: currentPlayer.id })}
-                  className="px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 font-bold text-[11px] sm:text-xs shadow-lg"
+                  className="min-h-10 sm:min-h-0 px-3 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-65 font-bold text-[11px] sm:text-xs shadow-lg"
                 >
                   Kartu Bebas
                 </button>
@@ -1175,7 +1189,7 @@ export function GameHUD() {
                   type="button"
                   disabled={isBusy}
                   onClick={() => dispatchAction({ type: 'PAY_JAIL_FINE', playerId: currentPlayer.id })}
-                  className="px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-orange-500 hover:bg-orange-400 disabled:opacity-50 text-slate-950 font-bold text-[11px] sm:text-xs shadow-lg"
+                  className="min-h-10 sm:min-h-0 px-3 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-orange-500 hover:bg-orange-400 disabled:opacity-65 text-slate-950 font-bold text-[11px] sm:text-xs shadow-lg"
                 >
                   {canWayangFreeJail ? '🎭 Bebas GRATIS' : `Denda ${formatRupiah(JAIL_FINE, true)}`}
                 </button>
@@ -1194,7 +1208,7 @@ export function GameHUD() {
                 })
               }
               title={`Lompat cepat Mudik ke ${BOARD_TILES[mudikTargets[0]].name}`}
-              className="px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] sm:text-xs shadow-lg"
+              className="min-h-10 sm:min-h-0 px-3 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] sm:text-xs shadow-lg"
             >
               🚆 {BOARD_TILES[mudikTargets[0]].name.split(' ')[0]}
             </button>
@@ -1204,7 +1218,7 @@ export function GameHUD() {
             <button
               type="button"
               onClick={() => dispatchAction({ type: 'GARUDA_REROLL', playerId: currentPlayer.id })}
-              className="px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-bold text-[11px] sm:text-xs shadow-lg"
+              className="min-h-10 sm:min-h-0 px-3 py-2 sm:px-3.5 sm:py-3 rounded-xl sm:rounded-2xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-bold text-[11px] sm:text-xs shadow-lg"
             >
               🦅 Ulang
             </button>
@@ -1215,7 +1229,7 @@ export function GameHUD() {
               type="button"
               disabled={isBusy}
               onClick={() => dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })}
-              className="flex items-center gap-1.5 sm:gap-2 px-4 py-2.5 sm:px-6 sm:py-3.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 disabled:opacity-50 text-slate-950 font-display font-bold text-sm sm:text-base shadow-[0_8px_28px_rgba(245,158,11,0.35)] border border-amber-200/70 active:scale-95 transition"
+              className="min-h-11 sm:min-h-0 flex items-center gap-1.5 sm:gap-2 px-4 py-2.5 sm:px-6 sm:py-3.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 disabled:opacity-75 disabled:saturate-75 text-slate-950 font-display font-bold text-sm sm:text-base shadow-[0_8px_28px_rgba(245,158,11,0.35)] border border-amber-200/70 active:scale-95 transition"
             >
               <Dices className="w-4 h-4 sm:w-5 sm:h-5" />
               <span>
@@ -1244,7 +1258,7 @@ export function GameHUD() {
               type="button"
               disabled={isBusy}
               onClick={() => dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })}
-              className="flex items-center gap-1.5 sm:gap-2 px-4 py-2.5 sm:px-6 sm:py-3.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 disabled:opacity-50 text-white font-display font-bold text-sm sm:text-base shadow-xl border border-emerald-300/40 active:scale-95 transition"
+              className="min-h-11 sm:min-h-0 flex items-center gap-1.5 sm:gap-2 px-4 py-2.5 sm:px-6 sm:py-3.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 disabled:opacity-75 disabled:saturate-75 text-white font-display font-bold text-sm sm:text-base shadow-xl border border-emerald-300/40 active:scale-95 transition"
             >
               <SkipForward className="w-4 h-4 sm:w-5 sm:h-5" />
               <span>{isBusy ? 'JALAN...' : 'SELESAI'}</span>

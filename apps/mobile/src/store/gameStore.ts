@@ -473,6 +473,28 @@ export interface PlayerBubble {
   tone: 'emote' | 'banter';
 }
 
+export interface PreMoveSnapshot {
+  cashByPlayer: Record<string, number>;
+  posByPlayer: Record<string, number>;
+  lastLog: string;
+}
+
+function capturePreMoveSnapshot(state: GameState | null): PreMoveSnapshot | null {
+  if (!state) return null;
+  const cashByPlayer: Record<string, number> = {};
+  const posByPlayer: Record<string, number> = {};
+  for (const p of state.players) {
+    cashByPlayer[p.id] = p.cash;
+    posByPlayer[p.id] = p.position;
+  }
+  const cur = state.players[state.currentPlayerIndex];
+  return {
+    cashByPlayer,
+    posByPlayer,
+    lastLog: state.logs[state.logs.length - 1] ?? `Giliran ${cur?.name ?? 'Pemain'}`,
+  };
+}
+
 let popupSeq = 1;
 let bubbleSeq = 1;
 let miniEventSeq = 1;
@@ -512,6 +534,7 @@ function resetTransientMatchState() {
     rolling: false,
     diceReveal: false,
     lastDiceInfo: null,
+    preMoveSnapshot: null as PreMoveSnapshot | null,
     pendingMoveLegs: {} as Record<string, PendingMoveBatch>,
     monopolyBanner: null,
     oligarkiBanner: null as OligarkiBanner | null,
@@ -845,6 +868,7 @@ interface GameStore {
   rolling: boolean;
   diceReveal: boolean;
   lastDiceInfo: DiceRevealInfo | null;
+  preMoveSnapshot: PreMoveSnapshot | null;
   isAnimatingMove: boolean;
   pendingMoveLegs: Record<string, PendingMoveBatch>;
   monopolyBanner: MonopolyBanner | null;
@@ -1004,6 +1028,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   rolling: false,
   diceReveal: false,
   lastDiceInfo: null,
+  preMoveSnapshot: null,
   isAnimatingMove: false,
   pendingMoveLegs: {},
   monopolyBanner: null,
@@ -1103,6 +1128,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   flushPostMoveFeedback: (fromImmediate = false) => {
     playDeferredImpacts();
     const s = get();
+    if (s.preMoveSnapshot) {
+      set({ preMoveSnapshot: null });
+    }
     if (s.queuedCashPopups.length > 0) {
       const fresh = s.queuedCashPopups;
       if (!fromImmediate) {
@@ -1446,8 +1474,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     } else {
       const used = new Set<TokenId>([s.profile.token]);
-      const aiTokens = TOKEN_DEFS.map((t) => t.id).filter((id) => !used.has(id));
-      const aiNames = ['Bot Garuda', 'Bot Komodo', 'Bot Pinisi'];
+      const aiTokens = TOKEN_DEFS.filter((t) => !used.has(t.id));
       players = [
         {
           id: s.profile.playerId,
@@ -1455,13 +1482,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
           token: s.profile.token,
           isAI: false,
         },
-        ...Array.from({ length: s.offlineAICount }, (_, i) => ({
-          id: `ai_${i + 1}`,
-          name: aiNames[i] ?? `Bot ${i + 1}`,
-          token: aiTokens[i % aiTokens.length],
-          isAI: true,
-          aiDifficulty: s.offlineAIDifficulty,
-        })),
+        ...Array.from({ length: s.offlineAICount }, (_, i) => {
+          const tok = aiTokens[i % aiTokens.length];
+          const shortTokenName = tok ? tok.name.replace(/^Perahu\s+/i, '').split(' ')[0] : `${i + 1}`;
+          return {
+            id: `ai_${i + 1}`,
+            name: `Bot ${shortTokenName}`,
+            token: tok?.id ?? 'garuda',
+            isAI: true,
+            aiDifficulty: s.offlineAIDifficulty,
+          };
+        }),
       ];
     }
 
@@ -1789,6 +1820,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           rolling: rolled ? true : st.rolling,
           diceReveal: rolled ? false : st.diceReveal,
           lastDiceInfo: diceInfo ?? st.lastDiceInfo,
+          preMoveSnapshot: rolled || hasLegs ? (st.preMoveSnapshot ?? capturePreMoveSnapshot(prev)) : st.preMoveSnapshot,
           monopolyBanner: banner ?? st.monopolyBanner,
           oligarkiBanner: oBanner ?? st.oligarkiBanner,
           queuedCashPopups: freshPopups.length > 0 ? [...st.queuedCashPopups, ...freshPopups] : st.queuedCashPopups,
@@ -2147,6 +2179,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         rolling: rolled ? true : st.rolling,
         diceReveal: rolled ? false : st.diceReveal,
         lastDiceInfo: diceInfo ?? st.lastDiceInfo,
+        preMoveSnapshot: rolled || moved ? (st.preMoveSnapshot ?? capturePreMoveSnapshot(s.gameState)) : st.preMoveSnapshot,
         isAnimatingMove: moved ? true : st.isAnimatingMove,
         pendingMoveLegs: mergedLegs,
         monopolyBanner: banner ?? st.monopolyBanner,

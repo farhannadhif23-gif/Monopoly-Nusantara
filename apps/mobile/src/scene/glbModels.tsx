@@ -30,10 +30,6 @@ export const MODEL_URLS = {
   tokenGaruda: `${BASE}models/token_garuda.glb`,
   tokenWayang: `${BASE}models/token_wayang.glb`,
   tokenAngklung: `${BASE}models/token_angklung.glb`,
-  pulauPantaiPasir: `${BASE}models/pulau_pantai_pasir.glb`,
-  pulauTebingSavana: `${BASE}models/pulau_tebing_savana.glb`,
-  pulauPusatNusantara: `${BASE}models/pulau_pusat_nusantara.glb`,
-  pulauDanauToba: `${BASE}models/pulau_danau_toba.glb`,
 } as const;
 
 // Kick off background preloads as soon as the 3D scene chunk is loaded

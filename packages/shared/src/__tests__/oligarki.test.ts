@@ -236,4 +236,57 @@ describe('Mode Oligarki: Perang Anggaran Nusantara', () => {
     }
     expect(steps).toBeGreaterThan(20);
   });
+
+  it('never deadlocks on Seed 13 (post-takeover trade with buildings) and AI exercises full Oligarki kit across 25 seeds', () => {
+    let loans = 0;
+    let coalitions = 0;
+    let sideBets = 0;
+    let bekinganOrMagnet = 0;
+
+    for (let s = 1; s <= 25; s++) {
+      let state = createInitialGameState({
+        id: `reg_${s}`,
+        mode: 'oligarki',
+        houseRules: { ...DEFAULT_HOUSE_RULES, tokenSkills: true, nusantaraEvents: true },
+        players: [
+          { id: 'p1', name: 'P1', token: 'bajaj', isAI: true, aiDifficulty: 'taipan' },
+          { id: 'p2', name: 'P2', token: 'komodo', isAI: true, aiDifficulty: 'taipan' },
+          { id: 'p3', name: 'P3', token: 'garuda', isAI: true, aiDifficulty: 'pintar' },
+          { id: 'p4', name: 'P4', token: 'monas', isAI: true, aiDifficulty: 'pintar' },
+        ],
+        seed: s * 9973 + 17, // s=13 reproduces the former PROPOSE_TRADE deadlock seed
+      });
+
+      let steps = 0;
+      while (state.phase !== 'GAME_OVER' && steps < 4500) {
+        let acted = false;
+        for (const p of state.players) {
+          if (p.bankrupt) continue;
+          const act = decideAIAction(state, p.id);
+          if (act) {
+            const res = applyAction(state, act);
+            if (res.error) throw new Error(`Seed ${s} invalid AI action ${act.type}: ${res.error}`);
+            state = res.state;
+            acted = true;
+            for (const ev of res.events) {
+              if (ev.type === 'COALITION_FORMED') coalitions++;
+              if (ev.type === 'SIDE_BET_SETTLED') sideBets++;
+              if (ev.type === 'CASH_CHANGED' && ev.delta > 0 && ev.reason.includes('Dana Talangan')) loans++;
+              if (ev.type === 'DIRTY_TRICK_USED' && (ev.trickId === 'bekingan' || ev.trickId === 'studi_banding')) {
+                bekinganOrMagnet++;
+              }
+            }
+            break;
+          }
+        }
+        if (!acted) throw new Error(`Seed ${s} stalled at phase ${state.phase}`);
+        steps++;
+      }
+      expect(state.phase).toBe('GAME_OVER');
+    }
+
+    expect(coalitions).toBeGreaterThan(0);
+    expect(sideBets).toBeGreaterThan(0);
+    expect(loans + bekinganOrMagnet).toBeGreaterThan(0);
+  });
 });

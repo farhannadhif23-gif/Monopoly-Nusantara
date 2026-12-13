@@ -1288,12 +1288,12 @@ export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, i
               />
             )}
 
-            {/* FR-02: Bold Ownership Ribbon, Colored Edge Rails, Corner Initials Medallion & Flagpost */}
+            {/* FR-02: Bold Ownership Ribbon, Colored Edge Rails, Outer-Rim Initials Medallion & Flagpost */}
             {owner && (
               <group>
-                {/* Thick Outer Owner Color Bar */}
-                <mesh position={[0, 0.068, tf.depth / 2 - 0.085]} castShadow>
-                  <boxGeometry args={[tf.width - 0.06, 0.055, 0.14]} />
+                {/* Thick Outer Owner Color Bar (aligned to outer tile lip so bottom price pill stays 100% clear) */}
+                <mesh position={[0, 0.064, tf.depth / 2 - 0.02]} castShadow>
+                  <boxGeometry args={[tf.width - 0.06, 0.048, 0.08]} />
                   <meshStandardMaterial
                     color={owner.color}
                     emissive={owner.color}
@@ -1322,8 +1322,8 @@ export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, i
 
                 {/* Monopoly Gold Accent Trim */}
                 {isMonopoly && (
-                  <mesh position={[0, 0.098, tf.depth / 2 - 0.085]}>
-                    <boxGeometry args={[tf.width - 0.08, 0.014, 0.045]} />
+                  <mesh position={[0, 0.092, tf.depth / 2 - 0.02]}>
+                    <boxGeometry args={[tf.width - 0.08, 0.014, 0.038]} />
                     <meshStandardMaterial
                       color="#FACC15"
                       emissive="#F59E0B"
@@ -1334,19 +1334,26 @@ export function Board3D({ state, inspectedTile, highlightedOwnerId, timeOfDay, i
                   </mesh>
                 )}
 
-                {/* Cached Owner Initials Medallion Badge (Zero DOM overhead!) */}
+                {/* Cached Owner Initials Medallion Coin mounted on Mahogany Outer Rim (Zero price pill overlap!) */}
                 {ownerBadgeTex && (
-                  <mesh
-                    position={[tf.width / 2 - 0.23, 0.056, tf.depth / 2 - 0.28]}
-                    rotation={[-Math.PI / 2, 0, 0]}
-                  >
-                    <planeGeometry args={[0.36, 0.36]} />
-                    <meshBasicMaterial map={ownerBadgeTex} transparent depthWrite={false} />
-                  </mesh>
+                  <group position={[tf.width / 2 - 0.23, 0, tf.depth / 2 + 0.175]}>
+                    <mesh position={[0, 0.028, 0]} castShadow>
+                      <cylinderGeometry args={[0.145, 0.155, 0.056, 16]} />
+                      <meshStandardMaterial
+                        color={isMonopoly ? '#FACC15' : '#D97706'}
+                        metalness={0.62}
+                        roughness={0.28}
+                      />
+                    </mesh>
+                    <mesh position={[0, 0.059, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                      <planeGeometry args={[0.28, 0.28]} />
+                      <meshBasicMaterial map={ownerBadgeTex} transparent depthWrite={false} />
+                    </mesh>
+                  </group>
                 )}
 
-                {/* Prominent Outer Corner Flagpost */}
-                <group position={[-tf.width / 2 + 0.14, 0.06, tf.depth / 2 - 0.17]}>
+                {/* Prominent Outer Rim Flagpost (clears bottom price pill) */}
+                <group position={[-tf.width / 2 + 0.15, 0.02, tf.depth / 2 + 0.165]}>
                   <mesh position={[0, 0.13, 0]} castShadow>
                     <cylinderGeometry args={[0.02, 0.025, 0.26, 8]} />
                     <meshStandardMaterial color="#F8FAFC" metalness={0.55} roughness={0.28} />

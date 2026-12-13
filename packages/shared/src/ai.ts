@@ -5,10 +5,12 @@ import {
   COLOR_GROUP_TILES,
   DIRTY_TRICK_DEFS,
   JAIL_FINE,
+  SIDE_BET_STAKE,
   getUnmortgageCost,
 } from './board.js';
 import {
   areInCoalition,
+  calculateNetWorth,
   canBuildHouse,
   getDirtyTrickCost,
   getEffectiveRent,
@@ -216,6 +218,25 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
     return { type: 'AUTO_LIQUIDATE_DEBT', playerId };
   }
 
+  // 3a-pre. Oligarki: Non-active AI occasionally places Taruhan Netizen (Side Bet) before active player rolls
+  if (
+    isOligarkiMode(state) &&
+    state.phase === 'WAITING_ROLL' &&
+    !state.hasRolledThisTurn &&
+    current.id !== playerId &&
+    diff !== 'santai' &&
+    player.cash >= SIDE_BET_STAKE + params.minCashReserve + 2_000_000 &&
+    !(state.sideBets ?? []).some((b) => b.bettorId === playerId)
+  ) {
+    const hash = Math.abs((state.rngSeed ^ (state.turnNumber * 2654435761)) + player.position * 31) % 9;
+    if (hash === 0) {
+      return { type: 'PLACE_SIDE_BET', playerId, betType: 'pay' };
+    }
+    if (hash === 1 && diff === 'taipan') {
+      return { type: 'PLACE_SIDE_BET', playerId, betType: 'double' };
+    }
+  }
+
   // Remaining phases belong to current player only
   if (current.id !== playerId) return null;
 
@@ -252,9 +273,24 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
   }
 
   if (state.phase === 'WAITING_ROLL') {
-    // Oligarki: Repay Dana Talangan early when cash is comfortable
-    if (isOligarkiMode(state) && (player.loanAmount ?? 0) > 0 && player.cash >= (player.loanAmount ?? 0) + params.minCashReserve) {
+    // Oligarki: Repay Dana Talangan early when cash is genuinely comfortable (strict hysteresis vs TAKE_LOAN < 1M)
+    if (
+      isOligarkiMode(state) &&
+      (player.loanAmount ?? 0) > 0 &&
+      (((player.loanLapsLeft ?? 2) <= 1 && player.cash >= (player.loanAmount ?? 0) + 1_200_000) ||
+        player.cash >= (player.loanAmount ?? 0) + Math.max(params.minCashReserve, 1_500_000) + 1_000_000)
+    ) {
       return { type: 'REPAY_LOAN', playerId };
+    }
+    // Oligarki: Take emergency Dana Talangan when cash-strapped (pintar/taipan)
+    if (
+      isOligarkiMode(state) &&
+      diff !== 'santai' &&
+      (player.loanAmount ?? 0) === 0 &&
+      player.cash < 1_000_000 &&
+      Object.values(state.properties).some((pr) => pr.ownerId === playerId)
+    ) {
+      return { type: 'TAKE_LOAN', playerId, amount: 3_000_000 };
     }
     // Oligarki: Ruthless Dirty Tricks before rolling (pintar/taipan)
     if (isOligarkiMode(state) && !state.usedDirtyTrickThisTurn && diff !== 'santai') {
@@ -292,7 +328,43 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
           }
         }
       }
-      // 3) Revisi Tarif 3x on own monopoly
+      // 3) Bekingan Orang Dalam to shield own developed monopoly group against Proyek Mangkrak / Sertifikat Ganda
+      const bekinganReady = (player.dirtyTrickCooldowns?.bekingan ?? 0) <= curRound;
+      if (bekinganReady) {
+        const unshieldedDevelopedGroup = (Object.keys(COLOR_GROUP_TILES) as ColorGroup[]).find((g) => {
+          if (!ownsFullColorGroup(state, playerId, g)) return false;
+          const tiles = COLOR_GROUP_TILES[g];
+          const hasHouses = tiles.some((idx) => (state.properties[idx]?.houses ?? 0) >= 1);
+          const alreadyShielded = tiles.every(
+            (idx) => (state.properties[idx]?.shieldedUntilRound ?? 0) >= curRound,
+          );
+          return hasHouses && !alreadyShielded;
+        });
+        const def = DIRTY_TRICK_DEFS.find((d) => d.id === 'bekingan')!;
+        if (unshieldedDevelopedGroup && player.cash >= def.cost + params.minCashReserve + 500_000) {
+          return { type: 'USE_DIRTY_TRICK', playerId, trickId: 'bekingan', targetGroup: unshieldedDevelopedGroup };
+        }
+      }
+      // 4) Studi Banding (Dadu Magnet ±1) when approaching lethal opponent rent ahead
+      const magnetReady = (player.dirtyTrickCooldowns?.studi_banding ?? 0) <= curRound;
+      if (magnetReady && !player.hasMagnetReady && !player.inJail) {
+        let dangerAhead = false;
+        for (let step = 3; step <= 11; step++) {
+          const idx = (player.position + step) % 40;
+          const pr = state.properties[idx];
+          if (pr?.ownerId && pr.ownerId !== playerId && !areInCoalition(state, playerId, pr.ownerId)) {
+            if (getEffectiveRent(state, idx, step, undefined, player) >= 2_000_000) {
+              dangerAhead = true;
+              break;
+            }
+          }
+        }
+        const def = DIRTY_TRICK_DEFS.find((d) => d.id === 'studi_banding')!;
+        if (dangerAhead && player.cash >= def.cost + params.minCashReserve) {
+          return { type: 'USE_DIRTY_TRICK', playerId, trickId: 'studi_banding' };
+        }
+      }
+      // 5) Revisi Tarif 3x on own monopoly
       const revisiReady = (player.dirtyTrickCooldowns?.revisi_tarif ?? 0) <= curRound;
       if (revisiReady && diff === 'taipan') {
         const myMonopolyGroup = (Object.keys(COLOR_GROUP_TILES) as ColorGroup[]).find((g) =>
@@ -343,8 +415,31 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
       if (coal && coal.remainingRounds <= 1) {
         const partnerId = coal.playerIds[0] === playerId ? coal.playerIds[1] : coal.playerIds[0];
         const partner = state.players.find((p) => p.id === partnerId);
-        if (partner && partner.cash >= 6_000_000) {
+        if (partner && partner.cash >= 4_500_000) {
           return { type: 'BETRAY_COALITION', playerId };
+        }
+      }
+      // Or propose a coalition against the net-worth leader (at most once per several logs to prevent re-ask loops)
+      const alivePlayers = state.players.filter((p) => !p.bankrupt);
+      if (
+        !coal &&
+        !state.pendingCoalitionProposal &&
+        (state.roundNumber ?? 1) >= 4 &&
+        alivePlayers.length >= 3 &&
+        state.turnNumber % 5 === 0 &&
+        !state.logs.slice(-6).some((l) => l.toLowerCase().includes('koalisi'))
+      ) {
+        const sortedByWealth = [...alivePlayers].sort(
+          (a, b) => calculateNetWorth(state, b.id) - calculateNetWorth(state, a.id),
+        );
+        const leaderId = sortedByWealth[0]?.id;
+        if (leaderId && leaderId !== playerId) {
+          const candidate = sortedByWealth.find(
+            (p) => p.id !== playerId && p.id !== leaderId && !getPlayerCoalition(state, p.id),
+          );
+          if (candidate) {
+            return { type: 'PROPOSE_COALITION', playerId, targetPlayerId: candidate.id };
+          }
         }
       }
     }
@@ -379,6 +474,8 @@ export function decideAIAction(state: GameState, playerId: string, now?: number)
     // Propose a monopoly-completing trade (pintar / taipan) once per turn
     if (diff !== 'santai' && state.tradeProposalsThisTurn === 0 && player.cash > params.minCashReserve + 1_500_000) {
       for (const groupTiles of Object.values(COLOR_GROUP_TILES)) {
+        // Engine forbids trading any property whose color group still has buildings (e.g. after Oligarki takeover)
+        if (groupTiles.some((idx) => (state.properties[idx]?.houses ?? 0) > 0)) continue;
         const ownedByMe = groupTiles.filter((idx) => state.properties[idx]?.ownerId === playerId);
         if (ownedByMe.length !== groupTiles.length - 1) continue;
         const missingIdx = groupTiles.find((idx) => state.properties[idx]?.ownerId !== playerId)!;
