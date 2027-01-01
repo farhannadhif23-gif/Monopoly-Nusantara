@@ -6,11 +6,13 @@
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
   --hud-top-height: 168px;
+  --party-panel: min(238px, 38vw);
 }
 
 @media (min-width: 640px) {
   :root {
     --hud-top-height: 112px;
+    --party-panel: min(276px, 38vw);
   }
 }
 
@@ -36,6 +38,11 @@ body,
   padding-bottom: var(--sab);
   padding-left: var(--sal);
   padding-right: var(--sar);
+}
+
+/* Reserve the expanded seat width on both sides even before the turn switches. */
+.party-toolbar {
+  inset-inline: calc(var(--party-panel) + 12px);
 }
 
 .no-scrollbar {

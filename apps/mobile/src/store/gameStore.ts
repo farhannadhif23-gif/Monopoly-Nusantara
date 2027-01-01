@@ -2065,6 +2065,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
+    if (s.gameState.partyDeadline && Date.now() >= s.gameState.partyDeadline && action.type !== 'FINISH_BY_NET_WORTH') {
+      return false;
+    }
     const res = applyAction(s.gameState, action);
     if (res.error) {
       set({ toast: res.error });
@@ -2156,7 +2159,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
-    const closeModals = action.type === 'ROLL_DICE' || action.type === 'END_TURN';
+    const closeModals = res.state.phase === 'GAME_OVER' || action.type === 'ROLL_DICE' || action.type === 'END_TURN';
     const clearInspected = action.type === 'BUY_PROPERTY' || action.type === 'DECLINE_PROPERTY';
     const batchSeq = moved ? ++moveBatchSeq : 0;
 
@@ -2174,6 +2177,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
       return {
         gameState: res.state,
+        activeMiniEvent: res.state.phase === 'GAME_OVER' ? null : st.activeMiniEvent,
         toast: null,
         turnToast: nextTurnToast !== undefined ? nextTurnToast : st.turnToast,
         rolling: rolled ? true : st.rolling,

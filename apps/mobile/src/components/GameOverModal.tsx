@@ -52,7 +52,7 @@ export function GameOverModal() {
         aria-modal="true"
         aria-label="Hasil Permainan Monopoli Nusantara"
         tabIndex={-1}
-        className="relative z-10 w-full max-w-md bg-[#132623] border border-amber-400/50 rounded-3xl p-6 text-center space-y-5 shadow-2xl animate-pop-in focus:outline-none"
+        className="relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#132623] border border-amber-400/50 rounded-3xl p-6 text-center space-y-5 shadow-2xl animate-pop-in focus:outline-none"
       >
         <div className="mx-auto w-16 h-16 rounded-full bg-amber-400/20 border border-amber-400 flex items-center justify-center text-amber-300">
           <Trophy className="w-8 h-8" />
@@ -64,6 +64,7 @@ export function GameOverModal() {
         </div>
 
         <div className="space-y-2 text-left">
+          <div className="text-xs text-right text-emerald-200">Kekayaan bersih</div>
           {gameState.rankings.map((r, idx) => {
             const p = gameState.players.find((x) => x.id === r.playerId)!;
             const propCount = Object.values(gameState.properties).filter((pr) => pr.ownerId === p.id).length;
@@ -80,6 +81,7 @@ export function GameOverModal() {
                     {!r.bankrupt && (
                       <div className="text-[10px] text-slate-400">
                         Kas {formatRupiah(p.cash, true)} • {propCount} Properti
+                        {!!p.loanAmount && <div>Pinjaman {formatRupiah(p.loanAmount, true)}</div>}
                       </div>
                     )}
                   </div>

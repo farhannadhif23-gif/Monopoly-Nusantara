@@ -553,6 +553,9 @@ export class RoomManager {
     }
 
     const prevGs = internal.state.gameState;
+    if (prevGs.partyDeadline && now >= prevGs.partyDeadline && action.type !== 'FINISH_BY_NET_WORTH') {
+      return { error: 'Waktu Express Party sudah habis.' };
+    }
     const prevTurnNumber = prevGs.turnNumber;
     const prevPlayerIndex = prevGs.currentPlayerIndex;
     const prevPhase = prevGs.phase;
@@ -603,6 +606,8 @@ export class RoomManager {
       const restoredMs = internal.savedTurnRemainingMs ?? TURN_TIMEOUT_MS;
       internal.savedTurnRemainingMs = null;
       internal.state.turnDeadline = now + Math.max(15_000, restoredMs);
+    } else if (action.type === 'PLACE_SIDE_BET') {
+      internal.state.turnDeadline = prevDeadline;
     } else if (!turnChanged && prevDeadline !== null && prevDeadline > now + TURN_TIMEOUT_MS) {
       // Preserve remaining +60s trade extension during the same turn
       internal.state.turnDeadline = prevDeadline;

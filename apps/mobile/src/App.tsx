@@ -1,6 +1,6 @@
 import { formatRupiah } from '@monopoli/shared';
 import { Wifi, WifiOff } from 'lucide-react';
-import { Suspense, lazy, useCallback, useEffect } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useGameStore } from './store/gameStore';
 import { HomeScreen } from './components/HomeScreen';
 import { LobbyScreen } from './components/LobbyScreen';
@@ -22,7 +22,20 @@ import { sfx } from './audio/sfx';
 import { triggerFastForwardHops } from './scene/sceneEffects';
 import { isLocalHumanControlled } from './utils/partyLayout';
 
-const GameScene = lazy(() => import('./scene/GameScene').then((m) => ({ default: m.GameScene })));
+class SceneBoundary extends Component<{ children: ReactNode; onFailure: () => void }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onFailure();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+const loadScene = () => lazy(() => import('./scene/GameScene').then((m) => ({ default: m.GameScene })));
 
 export default function App() {
   const screen = useGameStore((s) => s.screen);
@@ -66,6 +79,55 @@ export default function App() {
   const highlightedOwnerId = useGameStore((s) => s.highlightedOwnerId);
   const stepLocalAI = useGameStore((s) => s.stepLocalAI);
 
+  const [GameScene, setScene] = useState(loadScene);
+  const [attempt, setAttempt] = useState(0);
+  const [boardReady, setBoardReady] = useState(false);
+  const [canRetry, setCanRetry] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const handleReady = useCallback(() => setBoardReady(true), []);
+  const showRecovery = () => {
+    setBoardReady(false);
+    setCanRetry(true);
+  };
+  const retry = (eco: boolean) => {
+    if (eco && graphicsQuality !== 'eco') useGameStore.getState().toggleGraphicsQuality();
+    setCanRetry(false);
+    setScene(loadScene);
+    setAttempt(value => value + 1);
+  };
+
+  useEffect(() => {
+    if (screen !== 'game') {
+      setBoardReady(false);
+      setCanRetry(false);
+      return;
+    }
+    if (boardReady) return;
+    const timer = window.setTimeout(() => setCanRetry(true), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [screen, boardReady, attempt]);
+
+  // The match clock runs independently of the canvas, including on resume.
+  const deadline = gameState?.partyDeadline;
+  const finished = gameState?.phase === 'GAME_OVER';
+  useEffect(() => {
+    if (screen !== 'game' || playType === 'online' || !deadline || finished) {
+      setSettling(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSettling(true), Math.max(0, deadline - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [screen, playType, deadline, finished]);
+
+  useEffect(() => {
+    if (!settling || finished || screen !== 'game' || playType === 'online') return;
+    const timer = window.setTimeout(() => {
+      useGameStore.getState().dispatchAction({ type: 'FINISH_BY_NET_WORTH', reason: 'Waktu Express Party 15 menit selesai' });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [settling, finished, screen, playType]);
+
+  const controlsReady = boardReady && !settling;
   const handleTileClick = useCallback((idx: number) => setInspectedTile(idx), [setInspectedTile]);
   const handleTokenMoveComplete = useCallback(() => setAnimatingMove(false), [setAnimatingMove]);
   const handleFastForward = useCallback(() => {
@@ -107,7 +169,7 @@ export default function App() {
   const roundNumber = gameState?.roundNumber ?? 1;
   useEffect(() => {
     if (
-      screen !== 'game' ||
+      !controlsReady || screen !== 'game' ||
       playType !== 'party_local' ||
       !partyMiniEventsEnabled ||
       activeMiniEvent ||
@@ -121,6 +183,7 @@ export default function App() {
       triggerMiniEvent(undefined, roundNumber);
     }
   }, [
+    controlsReady,
     screen,
     playType,
     partyMiniEventsEnabled,
@@ -165,7 +228,7 @@ export default function App() {
   // Runs in both 'solo' and 'party_local' (for mixed Human + Bot AI tabletop slots!)
   useEffect(() => {
     if (
-      screen !== 'game' ||
+      !controlsReady || screen !== 'game' ||
       (playType !== 'solo' && playType !== 'party_local') ||
       !gameState ||
       gameState.phase === 'GAME_OVER'
@@ -178,11 +241,11 @@ export default function App() {
       stepLocalAI();
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [screen, playType, gameState, rolling, diceReveal, isAnimatingMove, activeMiniEvent, aiSpeed, stepLocalAI]);
+  }, [controlsReady, screen, playType, gameState, rolling, diceReveal, isAnimatingMove, activeMiniEvent, aiSpeed, stepLocalAI]);
 
   // Keyboard shortcut for PC players: Space = Roll Dice / End Turn
   useEffect(() => {
-    if (screen !== 'game') return;
+    if (!controlsReady || screen !== 'game') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -227,7 +290,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen]);
+  }, [screen, controlsReady]);
 
   const toastBanner = toast ? (
     <button
@@ -319,32 +382,42 @@ export default function App() {
 
   return (
     <div className="relative w-full h-full bg-[#0C1917] overflow-hidden">
-      <Suspense
-        fallback={
-          <div className="w-full h-full bg-[#0C1917] bg-nusantara-batik flex flex-col items-center justify-center gap-3 text-center p-6">
-            <div className="w-12 h-12 rounded-2xl border-2 border-amber-400/70 border-t-transparent animate-spin" />
-            <div className="font-display text-lg font-bold text-amber-300">Menyiapkan Papan Nusantara 3D...</div>
-            <div className="text-xs text-emerald-100/70">Memuat aset diorama, bidak, dan pencahayaan</div>
+      <SceneBoundary key={attempt} onFailure={showRecovery}>
+        <Suspense fallback={null}>
+          <GameScene
+            onReady={handleReady}
+            state={gameState}
+            cameraMode={effectiveCameraMode}
+            cameraFocusTrigger={cameraFocusTrigger}
+            timeOfDay={timeOfDay}
+            rolling={rolling}
+            diceReveal={diceReveal}
+            isAnimatingMove={isAnimatingMove}
+            speedMultiplier={speedMultiplier}
+            inspectedTile={inspectedTile}
+            highlightedOwnerId={highlightedOwnerId}
+            graphicsQuality={graphicsQuality}
+            onTileClick={handleTileClick}
+            onTokenMoveComplete={handleTokenMoveComplete}
+            onFastForward={handleFastForward}
+          />
+        </Suspense>
+      </SceneBoundary>
+      {!controlsReady && !finished && (
+        <div className="absolute inset-0 z-50 bg-[#0C1917] bg-nusantara-batik flex flex-col items-center justify-center gap-4 text-center p-6">
+          <div role="status" className="font-display text-lg font-bold text-amber-300">
+            {settling ? 'Waktu habis. Menghitung hasil akhir…' : 'Menyiapkan papan…'}
           </div>
-        }
-      >
-        <GameScene
-          state={gameState}
-          cameraMode={effectiveCameraMode}
-          cameraFocusTrigger={cameraFocusTrigger}
-          timeOfDay={timeOfDay}
-          rolling={rolling}
-          diceReveal={diceReveal}
-          isAnimatingMove={isAnimatingMove}
-          speedMultiplier={speedMultiplier}
-          inspectedTile={inspectedTile}
-          highlightedOwnerId={highlightedOwnerId}
-          graphicsQuality={graphicsQuality}
-          onTileClick={handleTileClick}
-          onTokenMoveComplete={handleTokenMoveComplete}
-          onFastForward={handleFastForward}
-        />
-      </Suspense>
+          {canRetry && !settling && (
+            <div className="flex flex-wrap justify-center gap-3">
+              <button type="button" className="rounded-xl p-3 bg-amber-300 text-slate-950" onClick={() => retry(false)}>Coba lagi</button>
+              <button type="button" className="rounded-xl p-3 border border-amber-300 text-amber-300" onClick={() => retry(true)}>Hemat Baterai</button>
+              <button type="button" className="p-3 text-white" onClick={useGameStore.getState().goHome}>Beranda</button>
+            </div>
+          )}
+        </div>
+      )}
+      {controlsReady && <>
       {playType === 'party_local' ? <PartyTabletopHUD /> : <GameHUD />}
 
       {/* Tap-to-Fast-Forward cue while token is hopping across tiles */}
@@ -532,10 +605,11 @@ export default function App() {
       <ManagePropertiesModal />
       <TradeModal />
       {animationsSettled && <DebtModal />}
-      {animationsSettled && <GameOverModal />}
       <OligarkiModals animationsSettled={animationsSettled} />
       <MiniEventArena />
       <ChatDrawer />
+      </>}
+      {finished && (animationsSettled || !boardReady) && <GameOverModal />}
       {toastBanner}
       {infoToastBanner}
       {presenceBanners}
