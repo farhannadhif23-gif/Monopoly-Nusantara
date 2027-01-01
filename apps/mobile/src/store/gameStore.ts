@@ -101,6 +101,7 @@ interface SavedMatch {
   playType: 'solo' | 'party_local';
   gameState: GameState;
   savedAt: number;
+  lastMiniEventRound?: number;
 }
 
 export interface PartySlotConfig {
@@ -224,12 +225,13 @@ function loadSavedMatch(): SavedMatch | null {
   return null;
 }
 
-function persistMatch(playType: 'solo' | 'party_local', gameState: GameState) {
+function persistMatch(playType: 'solo' | 'party_local', gameState: GameState, lastMiniEventRound = 0) {
   try {
     if (gameState.phase === 'GAME_OVER') {
       localStorage.removeItem(SAVE_KEY);
     } else {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ playType, gameState, savedAt: Date.now() }));
+      const savedMatch: SavedMatch = { playType, gameState, savedAt: Date.now(), lastMiniEventRound };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(savedMatch));
     }
   } catch {
     // ignore
@@ -1332,6 +1334,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offlineAICount: aiPlayers.length > 0 ? aiPlayers.length : s.offlineAICount,
       offlineAIDifficulty: aiPlayers[0]?.aiDifficulty ?? s.offlineAIDifficulty,
       ...resetTransientMatchState(),
+      lastMiniEventRound: saved.lastMiniEventRound ?? 0,
     }));
   },
 
@@ -2126,7 +2129,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }, rollMs + revealMs);
     }
 
-    persistMatch(s.playType === 'party_local' ? 'party_local' : 'solo', res.state);
+    persistMatch(s.playType === 'party_local' ? 'party_local' : 'solo', res.state, s.lastMiniEventRound);
 
     const banner = findNewMonopoly(s.gameState, res.state);
     if (banner) {
