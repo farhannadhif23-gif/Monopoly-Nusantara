@@ -101,6 +101,7 @@ interface SavedMatch {
   playType: 'solo' | 'party_local';
   gameState: GameState;
   savedAt: number;
+  lastMiniEventRound?: number;
 }
 
 export interface PartySlotConfig {
@@ -224,12 +225,13 @@ function loadSavedMatch(): SavedMatch | null {
   return null;
 }
 
-function persistMatch(playType: 'solo' | 'party_local', gameState: GameState) {
+function persistMatch(playType: 'solo' | 'party_local', gameState: GameState, lastMiniEventRound = 0) {
   try {
     if (gameState.phase === 'GAME_OVER') {
       localStorage.removeItem(SAVE_KEY);
     } else {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ playType, gameState, savedAt: Date.now() }));
+      const savedMatch: SavedMatch = { playType, gameState, savedAt: Date.now(), lastMiniEventRound };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(savedMatch));
     }
   } catch {
     // ignore
@@ -964,7 +966,8 @@ interface GameStore {
   togglePartyCameraFollow: () => void;
   setPartyMiniEventsEnabled: (v: boolean) => void;
   triggerMiniEvent: (kind?: 'rebutan_thr' | 'panjat_pinang', roundNumber?: number) => void;
-  completeMiniEvent: (winnerIds: string[]) => void;
+  awardMiniEvent: (winnerIds: string[]) => boolean;
+  closeMiniEvent: () => void;
   toggleGraphicsQuality: () => void;
   startOfflineMatch: () => void;
 
@@ -1331,6 +1334,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offlineAICount: aiPlayers.length > 0 ? aiPlayers.length : s.offlineAICount,
       offlineAIDifficulty: aiPlayers[0]?.aiDifficulty ?? s.offlineAIDifficulty,
       ...resetTransientMatchState(),
+      lastMiniEventRound: saved.lastMiniEventRound ?? 0,
     }));
   },
 
@@ -1413,13 +1417,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  completeMiniEvent: (winnerIds) => {
+  awardMiniEvent: (winnerIds) => {
     const s = get();
     const ev = s.activeMiniEvent;
-    set({ activeMiniEvent: null });
-    if (!ev || !winnerIds.length || !s.gameState) return;
+    if (!ev || !s.gameState || s.gameState.phase === 'GAME_OVER') return false;
+    if (s.gameState.partyDeadline && Date.now() >= s.gameState.partyDeadline) return false;
+    if (winnerIds.length === 0) return true;
     const share = Math.floor(ev.reward / winnerIds.length);
-    if (share <= 0) return;
+    if (share <= 0) return true;
     const isTie = winnerIds.length > 1;
     const baseTitle = ev.kind === 'rebutan_thr' ? 'Juara Rebutan THR' : 'Juara Panjat Pinang';
     const reason = isTie ? `${baseTitle} (Seri)` : baseTitle;
@@ -1435,7 +1440,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     triggerConfetti3D(0, 0, 'monopoly');
     addCameraTrauma(0.45);
     sfx.playWin();
+    return true;
   },
+
+  closeMiniEvent: () => set({ activeMiniEvent: null }),
 
   toggleGraphicsQuality: () =>
     set((s) => {
@@ -2065,6 +2073,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
+    // awardMiniEvent checks the deadline once before crediting all tied winners.
+    if (
+      s.gameState.partyDeadline && Date.now() >= s.gameState.partyDeadline &&
+      action.type !== 'FINISH_BY_NET_WORTH' && action.type !== 'AWARD_BONUS_CASH'
+    ) {
+      return false;
+    }
     const res = applyAction(s.gameState, action);
     if (res.error) {
       set({ toast: res.error });
@@ -2114,7 +2129,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }, rollMs + revealMs);
     }
 
-    persistMatch(s.playType === 'party_local' ? 'party_local' : 'solo', res.state);
+    persistMatch(s.playType === 'party_local' ? 'party_local' : 'solo', res.state, s.lastMiniEventRound);
 
     const banner = findNewMonopoly(s.gameState, res.state);
     if (banner) {
@@ -2156,7 +2171,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
-    const closeModals = action.type === 'ROLL_DICE' || action.type === 'END_TURN';
+    const closeModals = res.state.phase === 'GAME_OVER' || action.type === 'ROLL_DICE' || action.type === 'END_TURN';
     const clearInspected = action.type === 'BUY_PROPERTY' || action.type === 'DECLINE_PROPERTY';
     const batchSeq = moved ? ++moveBatchSeq : 0;
 
@@ -2174,6 +2189,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
       return {
         gameState: res.state,
+        activeMiniEvent: res.state.phase === 'GAME_OVER' ? null : st.activeMiniEvent,
         toast: null,
         turnToast: nextTurnToast !== undefined ? nextTurnToast : st.turnToast,
         rolling: rolled ? true : st.rolling,

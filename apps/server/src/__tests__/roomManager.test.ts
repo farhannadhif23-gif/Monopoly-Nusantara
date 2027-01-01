@@ -467,6 +467,10 @@ describe('Authoritative Multiplayer RoomManager', () => {
     expect(gs.mode).toBe('express_party');
     expect(gs.partyDeadline).toBeGreaterThan(startNow);
 
+    const lateRoll = mgr.submitAction(room.code, { type: 'ROLL_DICE', playerId: 'u1' }, gs.partyDeadline!);
+    expect(lateRoll.error).toBeDefined();
+    expect(gs.lastDice).toBeNull();
+
     // Tick past partyDeadline -> server triggers FINISH_BY_NET_WORTH
     const ticks = mgr.tickTimers(gs.partyDeadline! + 500);
     expect(ticks.length).toBeGreaterThan(0);
@@ -514,4 +518,19 @@ describe('Authoritative Multiplayer RoomManager', () => {
     expect(mgr.getRoomState(room.code)!.gameState!.properties[1].ownerId).toBe('u1');
     expect(mgr.getRoomState(room.code)!.gameState!.phase).not.toBe('AWAITING_TAKEOVER');
   });
+});
+
+it('keeps the absolute roll deadline across multiple side bets', () => {
+  const mgr = new RoomManager();
+  const room = mgr.createPrivateRoom({ id: 'u1', name: 'A', token: 'bajaj' }, { mode: 'oligarki' });
+  mgr.joinRoomByCode(room.code, { id: 'u2', name: 'B', token: 'komodo' });
+  mgr.joinRoomByCode(room.code, { id: 'u3', name: 'C', token: 'garuda' });
+  mgr.startMatch(room.code, 'u1', 10_000);
+  for (const playerId of ['u2', 'u3']) {
+    const result = mgr.submitAction(room.code, { type: 'PLACE_SIDE_BET', playerId, betType: 'jail' }, 54_000);
+    expect(result.error).toBeUndefined();
+    expect(room.turnDeadline).toBe(55_000);
+  }
+  const ticks = [...mgr.tickTimers(55_000), ...mgr.tickTimers(55_001)];
+  expect(ticks.flatMap(t => t.events).filter(e => e.type === 'DICE_ROLLED')).toHaveLength(1);
 });

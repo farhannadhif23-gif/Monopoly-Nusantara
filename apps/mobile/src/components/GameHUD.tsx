@@ -361,7 +361,7 @@ export function GameHUD() {
                     </div>
                     {!p.bankrupt && (
                       <div className="hidden sm:flex items-center gap-1.5 text-[9px] text-emerald-300/85 font-semibold">
-                        <span>Aset: {formatRupiah(netWorth, true)}</span>
+                        <span>Bersih: {formatRupiah(netWorth, true)}</span>
                         <span className="text-slate-400">•</span>
                         <span className="text-slate-200 font-bold">🏠 {pProps.length}</span>
                       </div>
@@ -709,9 +709,12 @@ export function GameHUD() {
                   <div className="font-display text-base font-bold text-amber-300 mt-0.5">
                     {formatRupiah(target.cash, true)}
                   </div>
+                  {gameState.mode === 'oligarki' && (
+                    <div className="text-[11px] text-rose-200">Pinjaman {formatRupiah(target.loanAmount ?? 0, true)}</div>
+                  )}
                 </div>
                 <div className="bg-[#0C1917]/85 border border-white/10 rounded-2xl p-3">
-                  <div className="text-emerald-200/70 text-[10px] uppercase font-bold">Total Kekayaan</div>
+                  <div className="text-emerald-200/70 text-[10px] uppercase font-bold">Kekayaan bersih</div>
                   <div className="font-display text-base font-bold text-emerald-300 mt-0.5">
                     {target.bankrupt ? 'Bangkrut' : formatRupiah(netWorth, true)}
                   </div>

@@ -326,7 +326,7 @@ export function calculateNetWorth(state: GameState, playerId: string): number {
       total += Math.floor(buildingUnits * tile.houseCost * 0.5);
     }
   }
-  return total;
+  return total - (player.loanAmount ?? 0);
 }
 
 export function getEffectiveRent(
@@ -1376,7 +1376,13 @@ function advanceTurn(state: GameState, events: GameEvent[]): void {
   });
 }
 
-function executeBankruptcy(state: GameState, events: GameEvent[], debtorId: string, creditorId: string | null): void {
+function executeBankruptcy(
+  state: GameState,
+  events: GameEvent[],
+  debtorId: string,
+  creditorId: string | null,
+  settling = false,
+): void {
   const debtor = state.players.find((p) => p.id === debtorId)!;
   const housesPerHotel = getHousesPerHotel(state);
   const currentDebt = state.debt;
@@ -1460,6 +1466,7 @@ function executeBankruptcy(state: GameState, events: GameEvent[], debtorId: stri
   }
   events.push({ type: 'PLAYER_BANKRUPT', playerId: debtorId, creditorId });
 
+  if (settling) return;
   const ended = checkWinCondition(state, events, true);
   if (!ended) {
     if (pendingDebts.length > 0) {
@@ -1593,6 +1600,63 @@ function resolveTakeoverNow(state: GameState, events: GameEvent[], defended: boo
   state.pendingTakeoverOffer = null;
   state.phase = tk.returnPhase;
   finishActionToNextPhase(state);
+}
+
+function liquidateDebt(state: GameState, debtorId: string, settling = false): ActionResult {
+  let working = state;
+  const allEvents: GameEvent[] = [];
+
+  // 1. Sell houses/hotels starting from cheapest houseCost
+  for (let guard = 0; guard < 200; guard++) {
+    const d = working.players.find((p) => p.id === debtorId)!;
+    if (!working.debt || d.cash >= working.debt.amount) break;
+
+    const sellable = Object.values(working.properties)
+      .filter((pr) => pr.ownerId === debtorId && pr.houses > 0 && canSellHouse(working, debtorId, pr.tileIndex).ok)
+      .sort((a, b) => (BOARD_TILES[a.tileIndex].houseCost ?? 0) - (BOARD_TILES[b.tileIndex].houseCost ?? 0));
+
+    if (sellable.length > 0) {
+      const r = applyAction(working, { type: 'SELL_HOUSE', playerId: debtorId, tileIndex: sellable[0].tileIndex });
+      if (r.error) break;
+      working = r.state;
+      allEvents.push(...r.events);
+      continue;
+    }
+
+    // 2. Mortgage cheapest unmortgaged property (skipping groups that still have buildings)
+    const mortgageable = Object.values(working.properties)
+      .filter((pr) => {
+        if (pr.ownerId !== debtorId || pr.mortgaged || pr.houses > 0) return false;
+        const t = BOARD_TILES[pr.tileIndex];
+        if (t?.group && COLOR_GROUP_TILES[t.group].some((idx) => working.properties[idx].houses > 0)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (BOARD_TILES[a.tileIndex].price ?? 0) - (BOARD_TILES[b.tileIndex].price ?? 0));
+
+    if (mortgageable.length > 0) {
+      const r = applyAction(working, {
+        type: 'MORTGAGE_PROPERTY',
+        playerId: debtorId,
+        tileIndex: mortgageable[0].tileIndex,
+      });
+      if (r.error) break;
+      working = r.state;
+      allEvents.push(...r.events);
+      continue;
+    }
+    break;
+  }
+
+  const dAfter = working.players.find((p) => p.id === debtorId)!;
+  if (working.debt && dAfter.cash >= working.debt.amount) {
+    const payRes = applyAction(working, { type: 'PAY_DEBT', playerId: debtorId });
+    return { state: payRes.state, events: [...allEvents, ...payRes.events] };
+  }
+
+  executeBankruptcy(working, allEvents, debtorId, working.debt!.creditorId, settling);
+  return { state: working, events: allEvents };
 }
 
 export function applyAction(prevState: GameState, action: GameAction): ActionResult {
@@ -2265,61 +2329,7 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
       if (state.phase !== 'DEBT_RESOLUTION' || !state.debt || state.debt.debtorId !== action.playerId) {
         return { state: prevState, events: [], error: 'Tidak ada utang aktif.' };
       }
-      let working = state;
-      const allEvents = [...events];
-      const debtorId = action.playerId;
-
-      // 1. Sell houses/hotels starting from cheapest houseCost
-      for (let guard = 0; guard < 200; guard++) {
-        const d = working.players.find((p) => p.id === debtorId)!;
-        if (!working.debt || d.cash >= working.debt.amount) break;
-
-        const sellable = Object.values(working.properties)
-          .filter((pr) => pr.ownerId === debtorId && pr.houses > 0 && canSellHouse(working, debtorId, pr.tileIndex).ok)
-          .sort((a, b) => (BOARD_TILES[a.tileIndex].houseCost ?? 0) - (BOARD_TILES[b.tileIndex].houseCost ?? 0));
-
-        if (sellable.length > 0) {
-          const r = applyAction(working, { type: 'SELL_HOUSE', playerId: debtorId, tileIndex: sellable[0].tileIndex });
-          if (r.error) break;
-          working = r.state;
-          allEvents.push(...r.events);
-          continue;
-        }
-
-        // 2. Mortgage cheapest unmortgaged property (skipping groups that still have buildings)
-        const mortgageable = Object.values(working.properties)
-          .filter((pr) => {
-            if (pr.ownerId !== debtorId || pr.mortgaged || pr.houses > 0) return false;
-            const t = BOARD_TILES[pr.tileIndex];
-            if (t?.group && COLOR_GROUP_TILES[t.group].some((idx) => working.properties[idx].houses > 0)) {
-              return false;
-            }
-            return true;
-          })
-          .sort((a, b) => (BOARD_TILES[a.tileIndex].price ?? 0) - (BOARD_TILES[b.tileIndex].price ?? 0));
-
-        if (mortgageable.length > 0) {
-          const r = applyAction(working, {
-            type: 'MORTGAGE_PROPERTY',
-            playerId: debtorId,
-            tileIndex: mortgageable[0].tileIndex,
-          });
-          if (r.error) break;
-          working = r.state;
-          allEvents.push(...r.events);
-          continue;
-        }
-        break;
-      }
-
-      const dAfter = working.players.find((p) => p.id === debtorId)!;
-      if (working.debt && dAfter.cash >= working.debt.amount) {
-        const payRes = applyAction(working, { type: 'PAY_DEBT', playerId: debtorId });
-        return { state: payRes.state, events: [...allEvents, ...payRes.events] };
-      }
-
-      const bankRes = applyAction(working, { type: 'DECLARE_BANKRUPTCY', playerId: debtorId });
-      return { state: bankRes.state, events: [...allEvents, ...bankRes.events] };
+      return liquidateDebt(state, action.playerId);
     }
 
     case 'DECLARE_BANKRUPTCY': {
@@ -2339,9 +2349,20 @@ export function applyAction(prevState: GameState, action: GameAction): ActionRes
     }
 
     case 'FINISH_BY_NET_WORTH': {
-      if (state.phase === 'GAME_OVER') return { state: prevState, events: [] };
-      finalizeGameByNetWorth(state, events, action.reason ?? 'Waktu Express Party selesai');
-      return { state, events };
+      let finalState = state;
+      if (state.phase === 'DEBT_RESOLUTION' && state.debt) {
+        // Settle only obligations already incurred. A jail fine must not start another move.
+        const debts = [state.debt, ...(state.debt.pendingDebts ?? [])];
+        for (const debt of debts) {
+          finalState.phase = 'DEBT_RESOLUTION';
+          finalState.debt = { ...debt, pendingDebts: undefined, pendingMoveTotal: undefined };
+          const result = liquidateDebt(finalState, debt.debtorId, true);
+          finalState = result.state;
+          events.push(...result.events);
+        }
+      }
+      finalizeGameByNetWorth(finalState, events, action.reason ?? 'Waktu Express Party selesai');
+      return { state: finalState, events };
     }
 
     case 'CHOOSE_CARD': {

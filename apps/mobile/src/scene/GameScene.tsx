@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { useEffect, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Sparkles } from '@react-three/drei';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -25,6 +25,7 @@ interface GameSceneProps {
   inspectedTile: number | null;
   highlightedOwnerId: string | null;
   graphicsQuality?: GraphicsQuality;
+  onReady: () => void;
   onTileClick: (tileIndex: number) => void;
   onTokenMoveComplete: () => void;
   onFastForward?: () => void;
@@ -122,6 +123,19 @@ function ProceduralEnvironment({ intensity }: { intensity: number }) {
   return null;
 }
 
+// R3F runs useFrame before drawing. Wait for the next browser frame before enabling controls.
+function FirstFrame({ onReady }: { onReady: () => void }) {
+  const frame = useRef<number | null>(null);
+  useFrame(() => {
+    if (frame.current === null) frame.current = requestAnimationFrame(onReady);
+  });
+  useEffect(() => () => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+  }, []);
+  return null;
+}
+
 export function GameScene({
   state,
   cameraMode,
@@ -134,6 +148,7 @@ export function GameScene({
   inspectedTile,
   highlightedOwnerId,
   graphicsQuality = 'high',
+  onReady,
   onTileClick,
   onTokenMoveComplete,
   onFastForward,
@@ -234,6 +249,7 @@ export function GameScene({
           diceReveal={diceReveal}
           isAnimatingMove={isAnimatingMove}
         />
+        <FirstFrame onReady={onReady} />
       </Canvas>
     </div>
   );

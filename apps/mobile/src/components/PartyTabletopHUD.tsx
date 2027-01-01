@@ -125,18 +125,11 @@ export function PartyTabletopHUD() {
     return () => window.removeEventListener('resize', checkViewport);
   }, []);
 
-  // Express Party 15-minute countdown + auto-finish by Net Worth when timer expires
   useEffect(() => {
-    if (!gameState || gameState.phase === 'GAME_OVER' || !gameState.partyDeadline) return;
-    const t = window.setInterval(() => {
-      const now = Date.now();
-      setNowMs(now);
-      if (now >= gameState.partyDeadline! && !useGameStore.getState().isAnimatingMove) {
-        dispatchAction({ type: 'FINISH_BY_NET_WORTH', reason: 'Waktu Express Party 15 menit selesai' });
-      }
-    }, 500);
-    return () => window.clearInterval(t);
-  }, [gameState?.partyDeadline, gameState?.phase, dispatchAction]);
+    if (!gameState?.partyDeadline || gameState.phase === 'GAME_OVER') return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [gameState?.partyDeadline, gameState?.phase]);
 
   // Optional Party Turn Timer (25s / 40s) for human turns
   const activePlayerId = gameState?.players[gameState.currentPlayerIndex]?.id;
@@ -216,8 +209,8 @@ export function PartyTabletopHUD() {
       )}
 
       {/* Slim Center-Top Status & Quick Utility Bar (leaves ~70% center board unobstructed) */}
-      <div className="pointer-events-none fixed top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 safe-pad">
-        <div className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0C1917]/90 border border-amber-400/30 backdrop-blur-md text-[11px] shadow-xl">
+      <div className="party-toolbar pointer-events-none fixed top-2 z-20 flex justify-center safe-pad">
+        <div className="pointer-events-auto flex flex-wrap justify-center items-center gap-1.5 px-2 py-1 rounded-2xl bg-[#0C1917]/90 border border-amber-400/30 backdrop-blur-md text-[11px] shadow-xl">
           {gameState.mode === 'express_party' && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-bold">
               R{gameState.roundNumber ?? 1}/{gameState.maxRounds ?? 12}
@@ -243,7 +236,7 @@ export function PartyTabletopHUD() {
               📣 {gameState.activeEvent.title} ({gameState.activeEvent.remainingRounds}R)
             </span>
           )}
-          <span className="hidden md:inline text-slate-300 truncate max-w-[140px]">{currentTile.name}</span>
+          <span className="hidden lg:inline text-slate-300 truncate max-w-[140px]">{currentTile.name}</span>
 
           <button
             type="button"
@@ -256,7 +249,7 @@ export function PartyTabletopHUD() {
             }`}
           >
             <Camera className="w-3 h-3" />
-            <span>{partyCameraFollow ? 'Ikut' : 'Tabletop'}</span>
+            <span className="max-lg:sr-only">{partyCameraFollow ? 'Ikut' : 'Tabletop'}</span>
           </button>
 
           {hasAnyAI && (
@@ -348,7 +341,7 @@ export function PartyTabletopHUD() {
             className={`pointer-events-none fixed z-20 flex flex-col gap-1 safe-pad ${CORNER_POSITION_CLASS[corner]}`}
           >
             {/* Rotated Container so top players read everything right-side up! */}
-            <div className={`pointer-events-auto flex flex-col gap-1 transition-all duration-200 ${topSeat ? 'rotate-180' : ''}`}>
+            <div className={`pointer-events-auto flex flex-col gap-1 transition-colors duration-200 ${topSeat ? 'rotate-180' : ''}`}>
               {/* Floating Emote / Banter Bubble */}
               {activeBubble && (
                 <div
@@ -364,11 +357,11 @@ export function PartyTabletopHUD() {
 
               {/* Player Corner Panel */}
               <div
-                className={`rounded-2xl backdrop-blur-md border-2 shadow-2xl transition-all duration-200 overflow-hidden ${
+                className={`rounded-2xl backdrop-blur-md border-2 shadow-2xl transition-colors duration-200 overflow-hidden ${
                   p.bankrupt
                     ? 'bg-[#0C1917]/55 border-white/5 opacity-45 line-through w-[164px]'
                     : isActive
-                      ? 'bg-[#132623]/96 border-amber-400 shadow-amber-500/25 ring-2 ring-amber-400/35 w-[238px] sm:w-[276px]'
+                      ? 'bg-[#132623]/96 border-amber-400 shadow-amber-500/25 ring-2 ring-amber-400/35 w-[var(--party-panel)]'
                       : 'bg-[#0C1917]/86 border-white/15 w-[170px] sm:w-[196px]'
                 }`}
                 style={isActive && !p.bankrupt ? { borderColor: p.color } : undefined}
@@ -526,7 +519,7 @@ export function PartyTabletopHUD() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => dispatchAction({ type: 'ROLL_DICE', playerId: p.id })}
-                              className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 disabled:opacity-45 text-slate-950 font-display font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition"
+                              className="min-w-0 flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 disabled:opacity-45 text-slate-950 font-display font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition"
                             >
                               <Dices className="w-4 h-4 shrink-0" />
                               <span className="truncate">
@@ -548,7 +541,7 @@ export function PartyTabletopHUD() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => dispatchAction({ type: 'END_TURN', playerId: p.id })}
-                              className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 disabled:opacity-45 text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition"
+                              className="min-w-0 flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 disabled:opacity-45 text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition"
                             >
                               <SkipForward className="w-4 h-4 shrink-0" />
                               <span>{isBusy ? 'JALAN...' : 'SELESAI'}</span>
@@ -602,7 +595,7 @@ export function PartyTabletopHUD() {
                     <div className="px-2 py-1.5 flex items-center justify-between gap-1">
                       <div className="flex flex-col gap-0.5 min-w-0">
                         <span className="text-[9px] text-emerald-200/80 font-semibold truncate">
-                          Aset {formatRupiah(netWorth, true)}
+                          Bersih {formatRupiah(netWorth, true)}
                         </span>
                         {pProps.length > 0 && (
                           <div className="flex flex-wrap gap-0.5 max-w-[66px]">
