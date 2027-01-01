@@ -964,7 +964,8 @@ interface GameStore {
   togglePartyCameraFollow: () => void;
   setPartyMiniEventsEnabled: (v: boolean) => void;
   triggerMiniEvent: (kind?: 'rebutan_thr' | 'panjat_pinang', roundNumber?: number) => void;
-  completeMiniEvent: (winnerIds: string[]) => void;
+  awardMiniEvent: (winnerIds: string[]) => boolean;
+  closeMiniEvent: () => void;
   toggleGraphicsQuality: () => void;
   startOfflineMatch: () => void;
 
@@ -1413,13 +1414,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  completeMiniEvent: (winnerIds) => {
+  awardMiniEvent: (winnerIds) => {
     const s = get();
     const ev = s.activeMiniEvent;
-    set({ activeMiniEvent: null });
-    if (!ev || !winnerIds.length || !s.gameState) return;
+    if (!ev || !s.gameState || s.gameState.phase === 'GAME_OVER') return false;
+    if (s.gameState.partyDeadline && Date.now() >= s.gameState.partyDeadline) return false;
+    if (winnerIds.length === 0) return true;
     const share = Math.floor(ev.reward / winnerIds.length);
-    if (share <= 0) return;
+    if (share <= 0) return true;
     const isTie = winnerIds.length > 1;
     const baseTitle = ev.kind === 'rebutan_thr' ? 'Juara Rebutan THR' : 'Juara Panjat Pinang';
     const reason = isTie ? `${baseTitle} (Seri)` : baseTitle;
@@ -1435,7 +1437,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     triggerConfetti3D(0, 0, 'monopoly');
     addCameraTrauma(0.45);
     sfx.playWin();
+    return true;
   },
+
+  closeMiniEvent: () => set({ activeMiniEvent: null }),
 
   toggleGraphicsQuality: () =>
     set((s) => {
@@ -2065,7 +2070,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
-    if (s.gameState.partyDeadline && Date.now() >= s.gameState.partyDeadline && action.type !== 'FINISH_BY_NET_WORTH') {
+    // awardMiniEvent checks the deadline once before crediting all tied winners.
+    if (
+      s.gameState.partyDeadline && Date.now() >= s.gameState.partyDeadline &&
+      action.type !== 'FINISH_BY_NET_WORTH' && action.type !== 'AWARD_BONUS_CASH'
+    ) {
       return false;
     }
     const res = applyAction(s.gameState, action);

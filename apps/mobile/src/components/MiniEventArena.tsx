@@ -16,7 +16,7 @@ const DURATION_MS = 5000;
 const MIN_TAP_INTERVAL_MS = 45;
 
 export function MiniEventArena() {
-  const { gameState, activeMiniEvent, completeMiniEvent } = useGameStore();
+  const { gameState, activeMiniEvent, awardMiniEvent, closeMiniEvent } = useGameStore();
   const [stage, setStage] = useState<'countdown' | 'active' | 'result'>('countdown');
   const [countdown, setCountdown] = useState(3);
   const [timeLeftMs, setTimeLeftMs] = useState(DURATION_MS);
@@ -81,6 +81,8 @@ export function MiniEventArena() {
             bestIds.push(p.id);
           }
         }
+        // Credit earned prizes before the result screen can be interrupted by the match deadline.
+        if (!awardMiniEvent(bestIds)) return;
         setWinnerIds(bestIds);
         setStage('result');
       }
@@ -102,16 +104,14 @@ export function MiniEventArena() {
       window.clearInterval(timer);
       aiIntervals.forEach((iv) => window.clearInterval(iv));
     };
-  }, [activeMiniEvent, gameState, stage]);
+  }, [activeMiniEvent, gameState, stage, awardMiniEvent]);
 
   // Auto-complete mini-event 2.1s after entering result stage (cleaned up safely on unmount)
   useEffect(() => {
     if (!activeMiniEvent || stage !== 'result') return;
-    const t = window.setTimeout(() => {
-      completeMiniEvent(winnerIds);
-    }, 2100);
+    const t = window.setTimeout(closeMiniEvent, 2100);
     return () => window.clearTimeout(t);
-  }, [activeMiniEvent, stage, winnerIds, completeMiniEvent]);
+  }, [activeMiniEvent, stage, closeMiniEvent]);
 
   if (!activeMiniEvent || !gameState) return null;
 
